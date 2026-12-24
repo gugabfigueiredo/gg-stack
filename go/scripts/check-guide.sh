@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat >&2 <<'EOF'
+usage: scripts/check-guide.sh
+
+Fails when a snippet in STYLE.md or guide/ no longer matches the code it quotes, or when
+a link points at a missing path, or when a rule (a line that starts in bold)
+shows no code and names no check in scripts/. A snippet is a fenced block directly under a
+line that links path:N to line N of path; its lines must match the file from
+line N on, ignoring indentation.
+
+Also fails when the Problems table in README.md leaves out a pattern of guide/,
+names it differently, doesn't mark a trial as "(trial)", has a row of another
+form, or uses a tag that isn't under Tags; when a tag there is unused; when a
+pattern has no status or a file name that isn't its title; and when STYLE.md
+holds a pattern itself.
+EOF
+  exit 2
+}
+
+[[ -z "${1-}" ]] || usage
+
+cd "$(dirname "$0")/.."
+
+quotes() {
+  awk -v H="$(printf '\043')" -v file="$1" -v dir="$(dirname "$1")/" '
+  function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+  function fail(msg) { printf "check-guide: %s:%d: %s\n", file, start, msg > "/dev/stderr"; bad = 1 }
+  function settle() { if (rule != "") { start = at; fail("rule without code or check: " rule) } rule = "" }
+  function target(link) { sub(/^.*\]\(/, "", link); sub(/\).*$/, "", link); split(link, part, H); return part[1] ~ /^https?:/ || part[1] == "" ? part[1] : dir part[1] }
+
+  !fenced && (/^\*\*/ || $0 ~ "^" H H) { settle(); if (/^\*\*/) { rule = $0; at = NR } }
+  /^```/ || /\]\(scripts\// { rule = "" }
+  /^```/ { fenced = !fenced }
+  !fenced {
+    line = $0
+    while (match(line, /\]\([^)]+\)/)) {
+      path = target(substr(line, RSTART, RLENGTH))
+      if (path != "" && path !~ /^https?:/ && system("test -e \"" path "\"") != 0) { start = NR; fail("links missing " path) }
+      line = substr(line, RSTART + RLENGTH)
+    }
+  }
+
+  $0 ~ "^\\[[^]]+\\]\\([^)" H "]+" H "L[0-9]+\\)$" {
+    path = target($0); first = substr($0, index($0, H "L") + 2) + 0
+    armed = NR; next
+  }
+  armed && NR == armed + 1 && /^```/ { inblock = 1; n = 0; start = NR; armed = 0; next }
+  { armed = 0 }
+  inblock && /^```/ {
+    inblock = 0
+    k = 0
+    while ((getline src < path) > 0) lines[++k] = src
+    close(path)
+    for (i = 1; i <= n; i++) {
+      if (trim(lines[first + i - 1]) != trim(snip[i])) {
+        fail(sprintf("%s:%d reads \"%s\", snippet has \"%s\"", path, first + i - 1, trim(lines[first + i - 1]), trim(snip[i])))
+        break
+      }
+    }
+    delete lines
+    next
+  }
+  inblock { snip[++n] = $0 }
+  END { settle(); exit bad }
+' "$1"
+}
+
+bad=0
+for file in STYLE.md README.md EXAMPLES.md guide/*.md; do
+  quotes "$file" || bad=1
+done
+[[ "$bad" -eq 0 ]] || exit 1
+
+patterns() {
+  awk -v H="$(printf '\043')" '
+    function slug(s) { s = tolower(s); gsub(/[^a-z0-9 -]/, "", s); gsub(/ /, "-", s); return s }
+    FNR == 1 { name = substr($0, 3); if (FILENAME != "guide/" slug(name) ".md") print "title and file name differ: " FILENAME }
+    FNR == 3 && !/^\*(Valid|Trial)/ { print "no status: " FILENAME }
+    FNR == 3 { print "[" name "](" FILENAME ")" (/^\*Trial/ ? " (trial)" : "") }
+  ' guide/*.md | sort
+}
+
+listed() {
+  awk -v H="$(printf '\043')" '
+    $0 ~ "^" H H " " { on = ($0 == H H " Problems"); next }
+    on && /\|/ && ++rows > 2 {
+      if ($0 !~ /^\| [^|]*[^| ] \| [a-z -]+ \| \[[^]|]+\]\(guide\/[^)|]+\.md\)( \(trial\))? \|$/) { print "another form: " $0; next }
+      sub(/^\| [^|]* \| [^|]* \| /, ""); sub(/ \|$/, ""); print
+    }
+  ' README.md | sort
+}
+
+tags() {
+  awk -F ' *[|] *' -v H="$(printf '\043')" -v section="$1" -v column="$2" '
+    $0 ~ "^" H H " " { on = ($0 == H H " " section); next }
+    on && NF > 3 && ++n > 2 { count = split($column, tag, " "); for (i = 1; i <= count; i++) print tag[i] }
+  ' README.md | sort -u
+}
+
+if ! differ=$(diff <(patterns) <(listed)); then
+  echo "check-guide: README.md, Problems (< in guide/, > in the table):" >&2
+  grep '^[<>]' <<<"$differ" >&2
+  bad=1
+fi
+if ! differ=$(diff <(tags Tags 2) <(tags Problems 3)); then
+  echo "check-guide: README.md, tags (< under Tags, > under Problems):" >&2
+  grep '^[<>]' <<<"$differ" >&2
+  bad=1
+fi
+if grep -n '^\*\(Valid\|Trial\)' STYLE.md >&2; then
+  echo "check-guide: STYLE.md holds a pattern; give it a file in guide/" >&2
+  bad=1
+fi
+[[ "$bad" -eq 0 ]] || exit 1
+
+echo "check-guide: ok"

@@ -1,0 +1,5 @@
+*.db
+/api/server
+/api/migrate
+/worker/worker
+/cli/bookmarks

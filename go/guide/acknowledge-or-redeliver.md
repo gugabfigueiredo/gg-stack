@@ -1,0 +1,28 @@
+# Acknowledge or redeliver
+
+*Valid.*
+
+- **Problem.** A queue gives a message back until somebody acknowledges it. Acknowledge every failure and work gets lost; acknowledge none and one unreadable message comes back forever, ahead of the good ones.
+- **Fits** consumers of a queue that redelivers. Not a stream read by position, where one message holds up all that follow: that is saving progress after the work.
+- **Costs** a handler that must bear seeing a message twice, and a place for the messages set aside that somebody looks at.
+
+**The handler's error decides, in one place.** A failure that would repeat is marked permanent and set aside at once; any other comes back until its attempts run out. A handler cut off by a shutdown says nothing about the message.
+[worker/internal/delivery/delivery.go:42](../worker/internal/delivery/delivery.go#L42)
+```go
+if ctx.Err() != nil {
+	// WHY: a handler cut off by a shutdown says nothing about the message, not even on its last attempt.
+	return Redeliver, err
+}
+if !errors.Is(err, ErrPermanent) && !c.lastAttempt(m) {
+	return Redeliver, err
+}
+```
+
+**Acknowledge a message you give up on only once it is safe somewhere else.**
+[worker/internal/delivery/delivery.go:49](../worker/internal/delivery/delivery.go#L49)
+```go
+if asideErr := c.SetAside(ctx, m, err); asideErr != nil {
+	return Redeliver, errors.Join(err, fmt.Errorf("set message %s aside: %w", m.ID, asideErr))
+}
+return Ack, err
+```
