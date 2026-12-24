@@ -6,21 +6,56 @@
 - **Fits** writes in batches with an answer for each item. Not a batch that is written completely or not at all.
 - **Costs** callers that have to look at the result as well as the error.
 
-**Every item ends up accepted, rejected with a reason, or unprocessed.** Fix a rejected one; send an unprocessed one again. An error is about the call, never about an item.
+**Every item ends up in one of four outcomes.** An error is about the call, never about an item.
 [httpclient/bulk/bulk.go:20](../httpclient/bulk/bulk.go#L20)
 ```go
 type Result[T any] struct {
 	Accepted    []T
 	Rejected    []Rejection[T]
 	Unprocessed []T
+	Unknown     []T
 }
 ```
 
-**When a call fails, return what is known so far, and count its whole batch as unprocessed.** It may have been written before the answer got lost, so sending an item twice must be harmless. An answer that doesn't cover the batch is a failure too.
-[httpclient/bulk/bulk.go:43](../httpclient/bulk/bulk.go#L43)
+**When a call fails, return what is known so far.** Its own batch may have been written before the answer got lost; what comes after it was never sent. An answer that doesn't cover the batch is a failure too.
+[httpclient/bulk/bulk.go:44](../httpclient/bulk/bulk.go#L44)
 ```go
 if err != nil {
-	total.Unprocessed = append(total.Unprocessed, items...)
+	total.Unknown = append(total.Unknown, batch...)
+	total.Unprocessed = append(total.Unprocessed, items[len(batch):]...)
 	return total, fmt.Errorf("write batch: %w", err)
 }
+```
+
+## Outcomes
+
+| Outcome | Means | Do |
+|---|---|---|
+| `Accepted` | it is written | mark it done, and count only these |
+| `Rejected` | turned down for good; the same item is refused again | keep the reason, show it to who can fix the item, don't send it again |
+| `Unprocessed` | not written: turned down for now, or never sent | leave it waiting for the next run |
+| `Unknown` | its call failed, so it may be written | send it again only if a second time does no harm; otherwise look it up, or have a person check |
+
+## Yours to decide
+
+- **Which refusals are only for now.** The function that writes a batch sorts the API's answers into outcomes. A code nobody has explained isn't yours to sort: ask.
+- **Whether a second time does harm.** An API that recognizes an item by its id makes it harmless; look for that in its documentation.
+- **What the project has already.** Keep its own batches, limit on tries and states, and take only the outcomes from here. Nothing has to call `Send`.
+
+## In use
+
+**The caller handles each outcome, then the error.** What is unprocessed needs nothing: it is still waiting.
+[httpclient/bulk/example_test.go:14](../httpclient/bulk/example_test.go#L14)
+```go
+result, err := bulk.Send(context.Background(), waiting, 2, write)
+for _, name := range result.Accepted {
+	postcards[name] = "sent"
+}
+for _, rejection := range result.Rejected {
+	postcards[rejection.Item] = "refused: " + rejection.Reason.Error()
+}
+for _, name := range result.Unknown {
+	postcards[name] = "check before sending twice"
+}
+return err
 ```

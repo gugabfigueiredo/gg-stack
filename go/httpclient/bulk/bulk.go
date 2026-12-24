@@ -15,12 +15,13 @@ type Rejection[T any] struct {
 	Reason error
 }
 
-// Result says what became of every item. When it comes with an error, the first of the
-// Unprocessed may have been written after all: the answer that would tell got lost.
+// Result says what became of every item. The Unprocessed were not written and can be sent again as
+// they are. The Unknown were in a call that failed: its answer got lost, so they may have been written.
 type Result[T any] struct {
 	Accepted    []T
 	Rejected    []Rejection[T]
 	Unprocessed []T
+	Unknown     []T
 }
 
 // Write sends one batch. Its error means the call failed; a rejected item is part of the Result.
@@ -41,17 +42,19 @@ func Send[T any](ctx context.Context, items []T, size int, write Write[T]) (Resu
 			err = fmt.Errorf("%w: %d of %d", ErrUnaccounted, result.count(), len(batch))
 		}
 		if err != nil {
-			total.Unprocessed = append(total.Unprocessed, items...)
+			total.Unknown = append(total.Unknown, batch...)
+			total.Unprocessed = append(total.Unprocessed, items[len(batch):]...)
 			return total, fmt.Errorf("write batch: %w", err)
 		}
 		total.Accepted = append(total.Accepted, result.Accepted...)
 		total.Rejected = append(total.Rejected, result.Rejected...)
 		total.Unprocessed = append(total.Unprocessed, result.Unprocessed...)
+		total.Unknown = append(total.Unknown, result.Unknown...)
 		items = items[len(batch):]
 	}
 	return total, nil
 }
 
 func (r Result[T]) count() int {
-	return len(r.Accepted) + len(r.Rejected) + len(r.Unprocessed)
+	return len(r.Accepted) + len(r.Rejected) + len(r.Unprocessed) + len(r.Unknown)
 }

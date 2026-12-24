@@ -48,13 +48,14 @@ func TestSend(t *testing.T) {
 			expectedCalledWith: [][]int{{1, 2}},
 		},
 		{
-			name:  "second call fails - should keep the first result and report everything after it as unprocessed",
+			name:  "second call fails - should keep the first result and tell its batch from what was never sent",
 			items: []int{1, 2, 3},
 			size:  1,
 			api:   &WriterStub{Outputs: []Result[int]{{Accepted: []int{1}}, {}}, Errors: map[int]error{2: errDown}},
 			expectedOutput: Result[int]{
 				Accepted:    []int{1},
-				Unprocessed: []int{2, 3},
+				Unprocessed: []int{3},
+				Unknown:     []int{2},
 			},
 			expectedCalledWith: [][]int{{1}, {2}},
 			expectedError:      fmt.Errorf("write batch: %w", errDown),
@@ -64,7 +65,7 @@ func TestSend(t *testing.T) {
 			items:              []int{1, 2},
 			size:               2,
 			api:                &WriterStub{Outputs: []Result[int]{{Accepted: []int{1}}}},
-			expectedOutput:     Result[int]{Unprocessed: []int{1, 2}},
+			expectedOutput:     Result[int]{Unknown: []int{1, 2}},
 			expectedCalledWith: [][]int{{1, 2}},
 			expectedError:      fmt.Errorf("write batch: %w: 1 of 2", ErrUnaccounted),
 		},
@@ -74,6 +75,17 @@ func TestSend(t *testing.T) {
 			api:                &WriterStub{Outputs: []Result[int]{{Accepted: []int{1, 2, 3}}}},
 			expectedOutput:     Result[int]{Accepted: []int{1, 2, 3}},
 			expectedCalledWith: [][]int{{1, 2, 3}},
+		},
+		{
+			name:  "one answer doesn't tell about an item - should report it as unknown and send the rest",
+			items: []int{1, 2, 3},
+			size:  2,
+			api: &WriterStub{Outputs: []Result[int]{
+				{Accepted: []int{1}, Unknown: []int{2}},
+				{Accepted: []int{3}},
+			}},
+			expectedOutput:     Result[int]{Accepted: []int{1, 3}, Unknown: []int{2}},
+			expectedCalledWith: [][]int{{1, 2}, {3}},
 		},
 		{
 			name: "nothing to send - should make no call",

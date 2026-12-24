@@ -16,6 +16,11 @@ names it differently, doesn't mark a trial as "(trial)", has a row of another
 form, or uses a tag that isn't under Tags; when a tag there is unused; when a
 pattern has no status or a file name that isn't its title; and when STYLE.md
 holds a pattern itself.
+
+A pattern's contract is its sections Outcomes, Yours to decide and In use. Fails
+when one of them is there without the others, when a row under Outcomes doesn't
+have the form | `Name` | means | do |, when the pattern's code doesn't have that
+name, and when In use quotes no example_test.go.
 EOF
   exit 2
 }
@@ -110,6 +115,35 @@ if ! differ=$(diff <(tags Tags 2) <(tags Problems 3)); then
   grep '^[<>]' <<<"$differ" >&2
   bad=1
 fi
+contracts() {
+  awk -v H="$(printf '\043')" '
+    function fail(msg) { print "check-guide: " file ": " msg > "/dev/stderr"; bad = 1 }
+    function has(name,   line, found) {
+      while ((getline line < code) > 0) if (line ~ "(^|[^A-Za-z0-9_])" name "([^A-Za-z0-9_]|$)") found = 1
+      close(code)
+      return found
+    }
+    function settle() {
+      if (file == "" || !(o || y || u)) return
+      if (!(o && y && u)) fail("a contract has Outcomes, Yours to decide and In use")
+      if (o && rows < 3) fail("no outcomes")
+      if (u && !example) fail("In use quotes no example_test.go")
+    }
+    FNR == 1 { settle(); file = FILENAME; o = y = u = rows = example = 0; code = section = "" }
+    $0 ~ "^" H H " " { section = substr($0, 4); o += section == "Outcomes"; y += section == "Yours to decide"; u += section == "In use" }
+    /^\[[^]]+\]\(\.\.\// { path = $0; sub(/^.*\(\.\.\//, "", path); sub(H ".*$", "", path)
+                              if (code == "") code = path
+                              if (section == "In use" && path ~ /example_test\.go$/) example = 1 }
+    section == "Outcomes" && /^\|/ && ++rows > 2 {
+      if ($0 !~ /^\| `[A-Za-z]+` \| [^|]+ \| [^|]+ \|$/) { fail("another form: " $0); next }
+      split($0, cell, "`")
+      if (!has(cell[2])) fail(code " has no " cell[2])
+    }
+    END { settle(); exit bad }
+  ' guide/*.md
+}
+contracts || bad=1
+
 if grep -n '^\*\(Valid\|Trial\)' STYLE.md >&2; then
   echo "check-guide: STYLE.md holds a pattern; give it a file in guide/" >&2
   bad=1
