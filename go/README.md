@@ -23,7 +23,7 @@ A trial has worked in one place, or is being tried out. If none of these is your
 | A command that stops halfway leaves things behind, or cleans up what wasn't its own | crash | [Check first, undo only your own](guide/check-first-undo-only-your-own.md) (trial) |
 | An access token expires while many requests use it, or refreshing it twice locks us out | refused at-once out-of-date | [Session resolver](guide/session-resolver.md) |
 | Every client keeps to the API's rate limit, and together they still go over it | limit at-once | [Shared pacer](guide/shared-pacer.md) |
-| A list comes in pages, and callers have to handle cursors or can loop forever | in-pieces | [Pages as a sequence](guide/pages-as-a-sequence.md) |
+| A list comes in pages, and half of it can pass for the whole, or the reading never ends | in-pieces | [Pages as a sequence](guide/pages-as-a-sequence.md) |
 | A caller has to react to why an API refused, and only gets text | refused source-fails | [Failures by kind](guide/failures-by-kind.md) |
 | "Too many requests" can mean slow down or come back tomorrow | limit refused | [Throttled or spent](guide/throttled-or-spent.md) |
 | What a refusal means depends on the application, and the client decides it for all of them | refused | [Injected meaning](guide/injected-meaning.md) (trial) |

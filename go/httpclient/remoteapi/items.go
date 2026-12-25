@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/apierror"
-	"github.com/gugabfigueiredo/gg-stack/go/httpclient/bulk"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/timewindow"
+	"github.com/gugabfigueiredo/gg-stack/go/patterns/bulk"
 )
 
 // MaxSave is how many items one SaveItems call may hold.

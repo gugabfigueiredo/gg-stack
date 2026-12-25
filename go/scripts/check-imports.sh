@@ -12,7 +12,7 @@ Fails when a package in any module imports a gg-stack package its role does not 
   service   rules over several packages     concepts, contracts
   adapter   one IO frontier                 concepts, contracts, services
   library   one outside API                 patterns
-  pattern   a problem solved for any API    nothing
+  pattern   a problem solved for anyone     nothing
   assembly  what is built on patterns       libraries, patterns, other assemblies
 
 Contracts are the packages under a module's pkg/; the other roles are listed
@@ -27,8 +27,8 @@ EOF2
 concepts="api/internal/bookmark"
 services="worker/internal/titles"
 libraries="library/titlefetch httpclient/remoteapi"
-patterns="patterns/progress patterns/lastknown patterns/memorybudget patterns/setup httpclient/sessionresolver httpclient/sharedpacer httpclient/pages httpclient/apierror
-  httpclient/retrypolicy httpclient/remotejob httpclient/timewindow httpclient/splitting httpclient/bulk
+patterns="patterns/progress patterns/lastknown patterns/memorybudget patterns/setup httpclient/sessionresolver httpclient/sharedpacer patterns/pages httpclient/apierror
+  httpclient/retrypolicy httpclient/remotejob httpclient/timewindow httpclient/splitting patterns/bulk
   temporal/fanout temporal/stopping temporal/cleanup temporal/outcome temporal/resume temporal/turns temporal/reconcile
   worker/internal/delivery"
 assemblies="httpclient/internal/remoteclients temporal/longrun temporal/internal/copying"

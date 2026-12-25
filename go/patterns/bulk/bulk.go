@@ -9,7 +9,7 @@ import (
 // ErrUnaccounted means the answer to a batch doesn't cover all of its items.
 var ErrUnaccounted = errors.New("answer doesn't cover the batch")
 
-// Rejection is an item the API turned down, and why. Sending it again unchanged won't help.
+// Rejection is an item that was turned down, and why. Sending it again unchanged won't help.
 type Rejection[T any] struct {
 	Item   T
 	Reason error

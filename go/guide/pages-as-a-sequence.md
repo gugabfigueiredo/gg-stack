@@ -2,12 +2,12 @@
 
 *Valid.*
 
-- **Problem.** An API hands out a list in pages. Every caller that handles cursors repeats the same loop, and one that trusts them never ends when a cursor comes back unchanged.
-- **Fits** reading a list from start to end. Not work that must resume halfway after a crash: that needs the cursor, so ask for the pages yourself and save it.
+- **Problem.** A list comes in pages. Every caller that asks for them repeats the same loop, takes the first page or half of them for the whole list, or never ends because it is sent back to a page it has had.
+- **Fits** reading a list from start to end, whoever hands it out: another system, a database, a file read in blocks. Not work that must resume halfway after a crash: that needs the position, so ask for the pages yourself and save it.
 - **Costs** an error that shows up in the middle of a loop, after items were already used.
 
-**The caller ranges over items; the error is the last value.** A cursor seen before is an error.
-[httpclient/pages/pages.go:42](../httpclient/pages/pages.go#L42)
+**The caller ranges over items; the error is the last value.** The cursor says where the next page starts: a token, the last id, an offset. One seen before is an error.
+[patterns/pages/pages.go:42](../patterns/pages/pages.go#L42)
 ```go
 if seen[page.Next] {
 	yield(none, fmt.Errorf("%w at cursor %q", ErrStalled, page.Next))
@@ -19,9 +19,9 @@ if seen[page.Next] {
 
 | Outcome | Means | Do |
 |---|---|---|
-| `item` | the next one, in the order the API gives them | use it, and stop the loop whenever you have enough |
+| `item` | the next one, in the order the source gives them | use it, and stop the loop whenever you have enough |
 | `err` | a page couldn't be read; the items so far are only the start of the list | stop, and hand on the error; drop the items if only a whole list is of use |
-| `ErrStalled` | the API gave a cursor it had given before | the same, and don't try again at once: the API is at fault |
+| `ErrStalled` | the source gave a cursor it had given before | the same, and don't try again at once: the source is at fault |
 
 A loop that ends without an error has seen the whole list.
 
@@ -29,13 +29,13 @@ A loop that ends without an error has seen the whole list.
 
 - **What marks the last page.** The function that fetches a page gives an empty `Next` only there. An empty page with a cursor isn't the last; "there is more" without a cursor is an error.
 - **Whether part of a list is of use.** Half a list looks like a whole one, so whoever returns it returns nothing with the error, or says that it is a part.
-- **What happens when the list changes while it is read.** An item can then come twice or be missed. Look in the API's documentation for an order that doesn't move, and skip ids seen before if twice does harm.
-- **What the project has already.** Keep its own page size, filters and client. Nothing has to call `All`.
+- **What happens when the list changes while it is read.** An item can then come twice or be missed. Ask for an order that doesn't move, such as by id, and skip ids seen before if twice does harm.
+- **What the project has already.** Keep its own page size, filters and way of asking. Nothing has to call `All`.
 
 ## In use
 
 **Whoever needs the whole list gets all of it or an error.**
-[httpclient/pages/example_test.go:15](../httpclient/pages/example_test.go#L15)
+[patterns/pages/example_test.go:15](../patterns/pages/example_test.go#L15)
 ```go
 func wholeList(songs iter.Seq2[string, error]) ([]string, error) {
 	var list []string
@@ -50,7 +50,7 @@ func wholeList(songs iter.Seq2[string, error]) ([]string, error) {
 ```
 
 **Whoever needs one item stops there, and no further page is asked for.** "Not found" counts only when the loop ended without an error.
-[httpclient/pages/example_test.go:26](../httpclient/pages/example_test.go#L26)
+[patterns/pages/example_test.go:26](../patterns/pages/example_test.go#L26)
 ```go
 func firstMatch(songs iter.Seq2[string, error], prefix string) (string, bool, error) {
 	for song, err := range songs {

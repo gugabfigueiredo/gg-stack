@@ -38,7 +38,7 @@ Proven when:            <what would show that it works here>
 - One case per prompt, one recommendation. Line-level style never needs one.
 - Accepted: build it in the repo at hand and leave gg-stack alone. It has to solve the problem there first; then it comes here as a trial, with the code that shows it.
 - An evaluation or a sweep for patterns works the other way round: the code it compares already runs, so the decision is made here first and applied where the code lives.
-- Only when you run where nobody can answer: follow the closest pattern and put the proposal in the final report.
+- Only when you run where nobody can answer: follow the closest pattern and put the proposal in the final report. Not when a wrong choice does harm that can't be undone: then change nothing, and report.
 
 ## What stays out
 
@@ -382,7 +382,7 @@ if m == nil {
 }
 ```
 
-**The client owns paging.** Callers range over items and never see a cursor. An error is the last value, and a cursor that stops advancing is one: otherwise the loop never ends. For APIs with cursors: [pages as a sequence](guide/pages-as-a-sequence.md).
+**The client owns paging.** Callers range over items and never see a cursor. An error is the last value, and a cursor that stops advancing is one: otherwise the loop never ends. For any list with cursors: [pages as a sequence](guide/pages-as-a-sequence.md).
 [api/pkg/bookmarkapi/client.go:75](api/pkg/bookmarkapi/client.go#L75)
 ```go
 if last != 0 && b.ID >= last {

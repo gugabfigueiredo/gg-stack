@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/apierror"
-	"github.com/gugabfigueiredo/gg-stack/go/httpclient/pages"
+	"github.com/gugabfigueiredo/gg-stack/go/patterns/pages"
 )
 
 const (

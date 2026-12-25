@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/gugabfigueiredo/gg-stack/go/httpclient/pages"
+	"github.com/gugabfigueiredo/gg-stack/go/patterns/pages"
 )
 
 func wholeList(songs iter.Seq2[string, error]) ([]string, error) {

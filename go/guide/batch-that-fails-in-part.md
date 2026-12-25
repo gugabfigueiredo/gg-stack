@@ -2,12 +2,12 @@
 
 *Valid.*
 
-- **Problem.** The API answers a batch with success, and inside says that some of its items were turned down. Read as a success those are lost without a trace; read as a failure the good ones are sent again, and one bad item blocks the rest for good.
-- **Fits** writes in batches with an answer for each item. Not a batch that is written completely or not at all.
+- **Problem.** A batch is answered with success, and inside the answer some of its items were turned down. Read as a success those are lost without a trace; read as a failure the good ones are sent again, and one bad item blocks the rest for good.
+- **Fits** writes in batches with an answer for each item, whoever takes them: another system, a queue, a store that writes row by row. Not a batch that is written completely or not at all.
 - **Costs** callers that have to look at the result as well as the error.
 
 **Every item ends up in one of four outcomes.** An error is about the call, never about an item.
-[httpclient/bulk/bulk.go:20](../httpclient/bulk/bulk.go#L20)
+[patterns/bulk/bulk.go:20](../patterns/bulk/bulk.go#L20)
 ```go
 type Result[T any] struct {
 	Accepted    []T
@@ -18,7 +18,7 @@ type Result[T any] struct {
 ```
 
 **When a call fails, return what is known so far.** Its own batch may have been written before the answer got lost; what comes after it was never sent. An answer that doesn't cover the batch is a failure too.
-[httpclient/bulk/bulk.go:44](../httpclient/bulk/bulk.go#L44)
+[patterns/bulk/bulk.go:44](../patterns/bulk/bulk.go#L44)
 ```go
 if err != nil {
 	total.Unknown = append(total.Unknown, batch...)
@@ -26,6 +26,13 @@ if err != nil {
 	return total, fmt.Errorf("write batch: %w", err)
 }
 ```
+
+## Constraints
+
+| If | Then |
+|---|---|
+| a second time does no harm | an `Unknown` item is sent again like an unprocessed one |
+| a second time does harm | whoever is killed during a call never sees its result. The function that writes a batch saves it as "being sent" before the call; what still says so when a run starts is `Unknown` |
 
 ## Outcomes
 
@@ -38,14 +45,14 @@ if err != nil {
 
 ## Yours to decide
 
-- **Which refusals are only for now.** The function that writes a batch sorts the API's answers into outcomes. A code nobody has explained isn't yours to sort: ask.
-- **Whether a second time does harm.** An API that recognizes an item by its id makes it harmless; look for that in its documentation.
+- **Which refusals are only for now.** The function that writes a batch sorts the answers into outcomes. A code nobody has explained isn't yours to sort: ask.
+- **Whether a second time does harm.** One who recognizes an item by its id makes it harmless; look for that in the documentation.
 - **What the project has already.** Keep its own batches, limit on tries and states, and take only the outcomes from here. Nothing has to call `Send`.
 
 ## In use
 
 **The caller handles each outcome, then the error.** What is unprocessed needs nothing: it is still waiting.
-[httpclient/bulk/example_test.go:14](../httpclient/bulk/example_test.go#L14)
+[patterns/bulk/example_test.go:14](../patterns/bulk/example_test.go#L14)
 ```go
 result, err := bulk.Send(context.Background(), waiting, 2, write)
 for _, name := range result.Accepted {

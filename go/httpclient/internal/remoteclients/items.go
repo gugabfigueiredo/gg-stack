@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 
-	"github.com/gugabfigueiredo/gg-stack/go/httpclient/bulk"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/remoteapi"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/splitting"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/timewindow"
+	"github.com/gugabfigueiredo/gg-stack/go/patterns/bulk"
 )
 
 // Changed returns the items changed within a window, asking for less at a time only where there are too many.

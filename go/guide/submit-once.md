@@ -39,6 +39,7 @@ if s.next == nil {
 |---|---|
 | it takes an id from you and recognizes it | this pattern, for as long as it remembers the id |
 | it gives its own id, and finds a job by a reference of yours | not solved here yet. Raise it, and propose: save the reference first, look for it before starting again. Weaker: a new job may not be found at once |
+| it takes your id, but the same id could name other work | an id that is taken counts as yours only when you had saved, before an earlier try, that you were sending it. On a first try it is somebody else's: yours wasn't accepted |
 | neither | nothing makes it safe. Raise it: perhaps twice, perhaps never, or a person checks |
 
 ## Outcomes

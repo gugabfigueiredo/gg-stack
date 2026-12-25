@@ -8,8 +8,8 @@ What the guide quotes: one example per kind of program, and one package per patt
 | [api](api) | stores and serves bookmarks; the only owner of the database | concept, store, HTTP boundary, published contract, two binaries sharing packages |
 | [worker](worker) | retries page titles that failed when a bookmark was added | a service combining two clients with its own rules, a queue that survives failures, when to acknowledge a message |
 | [cli](cli) | adds, gets, lists and exports bookmarks | subcommands, flags, exit codes, using a contract, writing a file safely |
-| [patterns](patterns) | patterns tied to no technology | saving progress only after the work is safe, living through a source that is down, sharing memory between jobs, setting up and removing only your own |
-| [httpclient](httpclient) | patterns for clients of HTTP APIs: sessions, limits, paging, failures, retries, remote jobs, time ranges, large answers and batches | one package per pattern, the client of an imaginary API that uses them, and the application that injects its own decisions |
+| [patterns](patterns) | patterns tied to no technology | saving progress only after the work is safe, living through a source that is down, sharing memory between jobs, setting up and removing only your own, lists in pages and batches that fail in part |
+| [httpclient](httpclient) | patterns for clients of HTTP APIs: sessions, limits, failures, retries, remote jobs, time ranges and large answers | one package per pattern, the client of an imaginary API that uses them, and the application that injects its own decisions |
 | [temporal](temporal) | patterns for Temporal workflows: fanning out, stopping, cleaning up, resuming, waiting, running for a long time and keeping schedules up to date | one package per pattern, a small workflow that uses some of them, and tests that replay its recorded histories |
 
 A new example is added only when a rule needs a kind of program that isn't here yet. What a pattern is, and what it needs to get in, is in [STYLE.md](STYLE.md#what-a-pattern-is).
@@ -25,15 +25,15 @@ patterns/progress/                 goes on from a saved position, saved only onc
 patterns/lastknown/                serves the last known value when a newer one can't be had
 patterns/memorybudget/             lets jobs run only while their memory fits together
 patterns/setup/                    checks before it changes anything, and removes only what it created
+patterns/pages/                    a paged list as one sequence of items
+patterns/bulk/                     writes in batches and says what became of every item
 httpclient/sessionresolver/        replaces a refused session once, for everyone waiting
 httpclient/sharedpacer/            one pace for everyone who shares a limit
-httpclient/pages/                  a paged list as one sequence of items
 httpclient/apierror/               what an API said when it refused, and the two kinds of limit
 httpclient/retrypolicy/            repeats a request for as long as an injected policy says so
 httpclient/remotejob/              starts work the API does on its own time only once, and waits for it
 httpclient/timewindow/             cuts a time range into adjacent windows
 httpclient/splitting/              cuts in half what an API refuses as too large
-httpclient/bulk/                   writes in batches and says what became of every item
 httpclient/remoteapi/              what is true of the API
 httpclient/internal/remoteclients/ what is true of our system; the small caller of all of them
 temporal/fanout/                   runs a workflow's futures on one selector, a few at a time

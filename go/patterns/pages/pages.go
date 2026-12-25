@@ -7,7 +7,7 @@ import (
 	"iter"
 )
 
-// ErrStalled means the API answered with a cursor it had already given, which would never end.
+// ErrStalled means the source answered with a cursor it had already given, which would never end.
 var ErrStalled = errors.New("paging stalled")
 
 // Page is one answer; an empty Next means it is the last.

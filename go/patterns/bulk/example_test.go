@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/gugabfigueiredo/gg-stack/go/httpclient/bulk"
+	"github.com/gugabfigueiredo/gg-stack/go/patterns/bulk"
 )
 
 func mailPostcards(postcards map[string]string, waiting []string, write bulk.Write[string]) error {

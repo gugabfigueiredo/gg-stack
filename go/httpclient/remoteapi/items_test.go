@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/apierror"
-	"github.com/gugabfigueiredo/gg-stack/go/httpclient/bulk"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/timewindow"
+	"github.com/gugabfigueiredo/gg-stack/go/patterns/bulk"
 )
 
 func TestClient_Changed(t *testing.T) {
