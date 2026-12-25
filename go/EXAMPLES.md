@@ -12,7 +12,7 @@ What the guide quotes: one example per kind of program, and one package per patt
 | [httpclient](httpclient) | patterns for clients of HTTP APIs: sessions, limits, paging, failures, retries, remote jobs, time ranges, large answers and batches | one package per pattern, the client of an imaginary API that uses them, and the application that injects its own decisions |
 | [temporal](temporal) | patterns for Temporal workflows: fanning out, stopping, cleaning up, resuming, waiting, running for a long time and keeping schedules up to date | one package per pattern, a small workflow that uses some of them, and tests that replay its recorded histories |
 
-A new example is added only when a rule needs a kind of program that isn't here yet. What a pattern needs to get in is in [STYLE.md](STYLE.md#patterns).
+A new example is added only when a rule needs a kind of program that isn't here yet. What a pattern is, and what it needs to get in, is in [STYLE.md](STYLE.md#what-a-pattern-is).
 
 ```
 api/pkg/bookmarkapi/               the contract: wire types and client, used by worker and cli

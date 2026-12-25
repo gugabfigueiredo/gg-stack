@@ -10,7 +10,7 @@ How we write Go: patterns, architecture and handling failure. Each directory her
 - **Checks** cover what a script can decide: imports, quotes, migrations, what is never allowed.
 - **Review** covers the rest, adversarially: compare new code with the closest code here and make every difference justify itself. Work out what the code is meant to accomplish first; a difference that serves its purpose stands.
 - **A trial is an offer.** Review doesn't hold code to it, see Status below.
-- **Line-level style has no rules.** Branches, naming details and layout are a judgement call; the code here is the reference.
+- **How a line is written has no rules.** Naming, wording, branches and layout are grammar, and whoever writes the code knows it. Something comes back in here only when agents keep getting it wrong.
 
 ## What a pattern is
 
@@ -61,14 +61,6 @@ Where a pattern was found is worth knowing, to judge whether it has worked in tw
 Nothing else comes in unproven. What isn't marked is valid. A trial that fails is removed, not kept as a warning.
 
 ## Errors
-
-**Wrap with `%w` and a short lowercase context.** *over* `"failed to x: %w"`, which repeats at every level
-[api/internal/bookmark/service.go:78](api/internal/bookmark/service.go#L78)
-```go
-if err != nil {
-	return Bookmark{}, fmt.Errorf("insert %s: %w", bm.URL, err)
-}
-```
 
 **Return what you know; the caller adds what it knows.**
 [api/pkg/bookmarkapi/client.go:131](api/pkg/bookmarkapi/client.go#L131)
@@ -148,22 +140,6 @@ case resp.StatusCode/100 != 2:
 	// WHY: token endpoints can echo the credentials they were sent, and errors end up in logs.
 	return Token{}, fmt.Errorf("remoteapi: exchange token: status %d", resp.StatusCode)
 }
-```
-
-**An unexported helper's error may go up unwrapped when it already says what failed.**
-[api/internal/bookmark/service.go:63](api/internal/bookmark/service.go#L63)
-```go
-u, err := parseURL(rawURL)
-if err != nil {
-	return Bookmark{}, err
-}
-```
-
-**`_ =` discards only an error nobody can act on.** Here the status is already sent.
-[api/internal/httpapi/handler.go:266](api/internal/httpapi/handler.go#L266)
-```go
-w.WriteHeader(status)
-_ = json.NewEncoder(w).Encode(v)
 ```
 
 ## Handling failure
@@ -312,35 +288,7 @@ defer cancel()
 if err := h.db.Ping(ctx); err != nil {
 ```
 
-## Naming
-
-**Sentinels are `ErrX`, unexported when only the package checks them.**
-[api/internal/httpapi/handler.go:221](api/internal/httpapi/handler.go#L221)
-```go
-var (
-	errBadRequest = errors.New("bad request")
-	errTooLarge   = errors.New("body too large")
-)
-```
-
-**Constructors lean on the package name: `sqlstore.Open`, not `sqlstore.NewSQLStore`.**
-[api/internal/sqlstore/store.go:23](api/internal/sqlstore/store.go#L23)
-```go
-func Open(ctx context.Context, path string) (*Store, error) {
-```
-
-**A pattern is named after its solution and introduced by its problem.** The problem is what people look for; the solution is what they talk about afterwards.
-```
-httpclient/sessionresolver/   not tokenexpiry
-```
-
 ## Logging
-
-**A fixed lowercase message plus key/value pairs; keys in camelCase, the error under `err`.** *over* capitalised messages and `"error"`
-[api/cmd/server/main.go:59](api/cmd/server/main.go#L59)
-```go
-log.InfoContext(ctx, "server listening", "addr", cfg.Addr, "dbPath", cfg.DBPath)
-```
 
 **JSON to stdout.**
 [api/cmd/server/main.go:31](api/cmd/server/main.go#L31)
@@ -384,7 +332,7 @@ func NewClient(opts Options) *Client {
 	}
 ```
 
-**Small interfaces, declared by the consumer, without an `I` prefix.** *over* provider-side `IStore`
+**Small interfaces, declared by the consumer.** *over* provider-side `IStore`
 [worker/internal/titles/titles.go:19](worker/internal/titles/titles.go#L19)
 ```go
 type Bookmarks interface {
@@ -394,30 +342,12 @@ type Bookmarks interface {
 }
 ```
 
-**An adapter states at compile time which of our interfaces it implements.** A mismatch then shows up in the adapter, not wherever it is wired.
-[api/internal/sqlstore/store.go:17](api/internal/sqlstore/store.go#L17)
-```go
-var _ bookmark.Store = (*Store)(nil)
-```
-
 **Share types by meaning, never by shape.** A wire response and a concept value stay separate even with matching fields; map at the boundary.
 [api/internal/httpapi/handler.go:252](api/internal/httpapi/handler.go#L252)
 ```go
 func toResponse(b bookmark.Bookmark) bookmarkapi.Bookmark {
 	return bookmarkapi.Bookmark{ID: b.ID, URL: b.URL, Title: b.Title, TitleTries: b.TitleTries, CreatedAt: b.CreatedAt}
 }
-```
-
-**`ctx` comes first on every call that does I/O, and outbound requests carry it.**
-[api/internal/bookmark/service.go:62](api/internal/bookmark/service.go#L62)
-```go
-func (s *Service) Add(ctx context.Context, rawURL string) (Bookmark, error) {
-```
-
-**Type parameters are for code that carries the caller's type without looking into it.** *over* adapters and iterators only, which the patterns here outgrew.
-[patterns/lastknown/lastknown.go:50](patterns/lastknown/lastknown.go#L50)
-```go
-func New[V any](fetch Fetch[V], opts Options) *Value[V] {
 ```
 
 **A tiny struct fits a third-party client to our interface.**
@@ -518,11 +448,6 @@ type Options struct {
 }
 ```
 
-**Split files by concern, not one type per file.**
-```
-api/internal/bookmark/   bookmark.go  errors.go  service.go
-```
-
 ## Programs
 
 **One responsibility per binary; binaries share packages.** Operator actions get their own.
@@ -556,16 +481,6 @@ func run() error {
 }
 ```
 
-**`defer Close()` right after a successful open, for what isn't being written.**
-[api/cmd/server/main.go:40](api/cmd/server/main.go#L40)
-```go
-store, err := sqlstore.Open(ctx, cfg.DBPath)
-if err != nil {
-	return fmt.Errorf("open store: %w", err)
-}
-defer store.Close()
-```
-
 **Config from the environment, every problem reported at once.**
 [api/cmd/server/config.go:42](api/cmd/server/config.go#L42)
 ```go
@@ -574,23 +489,6 @@ if cfg.MaxLimit, err = strconv.Atoi(env("BOOKMARKS_MAX_LIMIT", "100")); err != n
 }
 
 return cfg, errors.Join(errs...)
-```
-
-**`main` prints `name: msg` to stderr and picks the exit code.**
-[cli/cmd/bookmarks/main.go:29](cli/cmd/bookmarks/main.go#L29)
-```go
-func main() {
-	err := run(os.Args[1:], os.Stdout)
-	switch {
-	case err == nil:
-	case errors.Is(err, errUsage):
-		fmt.Fprintf(os.Stderr, "bookmarks: %v\n%s\n", err, usage)
-		os.Exit(2)
-	default:
-		fmt.Fprintln(os.Stderr, "bookmarks:", err)
-		os.Exit(1)
-	}
-}
 ```
 
 ## Patterns
@@ -603,6 +501,11 @@ A pattern is a reusable answer to a problem that comes from the nature of the wo
 - **Costs**: what you pay for it.
 
 A pattern earns a place when the problem is really hard and the solution makes its callers simpler. How well proven it is, is its status. The code is an example for an API or a job that doesn't exist, with tests that cause the failure.
+
+**A pattern is named after its solution and introduced by its problem.** The problem is what people look for; the solution is what they talk about afterwards.
+```
+httpclient/sessionresolver/   not tokenexpiry
+```
 
 **What never changes is shared code; what depends on the problem is injected.** Joining requests, replaying one and pacing them are the same everywhere. How to get a session, whether to repeat a request and what a refusal means aren't.
 [httpclient/sessionresolver/transport.go:25](httpclient/sessionresolver/transport.go#L25)
@@ -645,19 +548,6 @@ The order matters. The pacer is innermost, so every try waits its turn; the sess
 - A workflow decides and activities do the I/O, so the workflow is tested without a server and the activities without a workflow.
 - Inputs and results end up in the history, so pass references to files, never their contents.
 
-**Workflows are package-level funcs, `XWorkflow(ctx, XInput) (XOutput, error)`.**
-[temporal/internal/copying/workflow.go:36](temporal/internal/copying/workflow.go#L36)
-```go
-func CopyWorkflow(ctx workflow.Context, input CopyInput) (CopyOutput, error) {
-```
-
-**Activities are methods on a struct, referenced through a nil-valued var.**
-[temporal/internal/copying/workflow.go:50](temporal/internal/copying/workflow.go#L50)
-```go
-var a *Activities
-return workflow.ExecuteActivity(ctx, a.CopyFiles, CopyFilesInput{Folder: folder.Name, After: folder.Progress})
-```
-
 **Activities state their full `RetryPolicy`.** The default retries forever.
 [temporal/internal/copying/workflow.go:27](temporal/internal/copying/workflow.go#L27)
 ```go
@@ -693,36 +583,6 @@ func WorkflowID(library string) string {
 
 ## Tests
 
-**Table-driven; expected errors are `error` values, checked with `EqualError` when set and `NoError` otherwise.** *over* `assert.Equal` on errors, which compares how an error was built
-[api/internal/bookmark/service_test.go:99](api/internal/bookmark/service_test.go#L99)
-```go
-b := NewService(tc.store, tc.fetcher, log, Options{Now: func() time.Time { return fixedNow }})
-output, err := b.Add(context.Background(), tc.rawURL)
-if tc.expectedError != nil {
-	assert.EqualError(t, err, tc.expectedError.Error())
-} else {
-	assert.NoError(t, err)
-}
-```
-
-**An error whose fields the caller reads is compared whole.** Its text leaves out the wait, so `EqualError` would miss a wrong one.
-[library/titlefetch/client_test.go:124](library/titlefetch/client_test.go#L124)
-```go
-_, err := NewClient(Options{Now: func() time.Time { return now }}).Title(context.Background(), srv.URL)
-assert.Equal(t, tc.expectedError, err)
-```
-
-**Stubs are hand-written: they embed the interface, return what the case sets and record the calls it checks.**
-[api/internal/bookmark/service_test.go:347](api/internal/bookmark/service_test.go#L347)
-```go
-type StoreStub struct {
-	Store
-
-	InsertCalledWith Bookmark
-	InsertOutput     int64
-	InsertError      error
-```
-
 **HTTP clients are tested against `httptest` servers.** What waits between requests is tested with a stub transport inside `synctest`, where a real connection would stop the fake clock.
 [library/titlefetch/client_test.go:55](library/titlefetch/client_test.go#L55)
 ```go
@@ -746,7 +606,7 @@ srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.R
 - When a failure can't be caused, question the code first: the branch may not be needed, or what fails may have to be injected. If it has to stay, leave it untested and say so instead of faking it.
 - A bug that gets through adds the case that would have caught it.
 
-## SQL and shell
+## SQL
 
 **Hand-written SQL; every migration has a down.**
 [api/internal/sqlstore/store.go:47](api/internal/sqlstore/store.go#L47)
@@ -765,15 +625,6 @@ const q = `
 var migrations embed.FS
 ```
 
-**Bash with `set -euo pipefail` and a `usage()`.**
-[scripts/smoke.sh:1](scripts/smoke.sh#L1)
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-
-usage() {
-```
-
 ## Never
 
 [check-never.sh](scripts/check-never.sh) fails on each of these outside tests:
@@ -781,13 +632,6 @@ usage() {
 - `panic`: return an error.
 - `init()`: nobody sees it run. Do the work in a constructor or in `main`.
 - A package-level logger or clock: tests that run together would share it.
-
-## Commits
-
-**Conventional Commits, the subject stating the effect.**
-```
-feat(go): make the queue, paging and shutdown survive failure
-```
 
 ## Left out
 
