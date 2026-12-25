@@ -68,30 +68,43 @@ list_problems() {
   printf 'Yes: %s --show <name>\nNo:  try other tags. If none is yours: %s --none\n' "$self" "$self"
 }
 
+print_file() {
+  printf '\n%s\n```go\n' "$root/$1"
+  cat "$root/$1"
+  printf '```\n'
+}
+
 show() {
-  local file="$root/guide/$1.md" code path test
+  local file="$root/guide/$1.md" quoted path example test related
   if [[ ! "$1" =~ ^[a-z0-9-]+$ || ! -f "$file" ]]; then
     echo "find-pattern: no pattern \"$1\"; choose a tag to see the names: $self" >&2
     exit 1
   fi
-  code="$(sed -n 's/^\[\([^]:]*\):[0-9]*\](.*#L[0-9]*)$/\1/p' "$file" | awk '!seen[$0]++')"
+  quoted="$(sed -n 's/^\[\([^]:]*\):[0-9]*\](.*#L[0-9]*)$/\1/p' "$file" | awk '!seen[$0]++')"
+  path="$(grep -v '_test\.go$' <<<"$quoted" | head -n 1 || true)"
+  path="${path:-$(head -n 1 <<<"$quoted")}"
+  example="$(grep 'example_test\.go$' <<<"$quoted" | tail -n 1 || true)"
   cat "$file"
   printf '\nDoes "Fits" describe your case? If not, this is not your pattern.\nIf it does, build it with the same parts. Its code:\n'
-  path="$(head -n 1 <<<"$code")"
-  printf '\n%s/%s\n```go\n' "$root" "$path"
-  cat "$root/$path"
-  printf '```\n'
-  test="$root/${path%.go}_test.go"
-  if [[ -f "$test" && "$(wc -c <"$test")" -le "$LONGEST_TEST" ]]; then
-    printf '\nTest yours the same way. Its test:\n\n%s\n```go\n' "$test"
-    cat "$test"
-    printf '```\n'
-  elif [[ -f "$test" ]]; then
-    printf '\nTest yours the same way. Its test: %s\n' "$test"
+  print_file "$path"
+  if [[ -n "$example" ]]; then
+    printf '\nIn use, as a test:\n'
+    print_file "$example"
+  fi
+  test="${path%.go}_test.go"
+  if [[ -f "$root/$test" && -z "$example" && "$(wc -c <"$root/$test")" -le "$LONGEST_TEST" ]]; then
+    printf '\nTest yours the same way. Its test:\n'
+    print_file "$test"
+  elif [[ -f "$root/$test" ]]; then
+    printf '\nTest yours the same way. Its test: %s\n' "$root/$test"
   fi
   while read -r path; do
     printf 'See also: %s/%s\n' "$root" "$path"
-  done < <(tail -n +2 <<<"$code" | sed '/^$/d')
+  done < <(grep -v '_test\.go$' <<<"$quoted" | tail -n +2)
+  related="$(grep -oE '\]\([a-z0-9-]+\.md\)' "$file" | sed 's/^](//; s/\.md)$//' | awk '!seen[$0]++' || true)"
+  while read -r path; do
+    [[ -z "$path" ]] || printf 'Related pattern: %s --show %s\n' "$self" "$path"
+  done <<<"$related"
 }
 
 none() {

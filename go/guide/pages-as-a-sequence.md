@@ -14,3 +14,53 @@ if seen[page.Next] {
 	return
 }
 ```
+
+## Outcomes
+
+| Outcome | Means | Do |
+|---|---|---|
+| `item` | the next one, in the order the API gives them | use it, and stop the loop whenever you have enough |
+| `err` | a page couldn't be read; the items so far are only the start of the list | stop, and hand on the error; drop the items if only a whole list is of use |
+| `ErrStalled` | the API gave a cursor it had given before | the same, and don't try again at once: the API is at fault |
+
+A loop that ends without an error has seen the whole list.
+
+## Yours to decide
+
+- **What marks the last page.** The function that fetches a page gives an empty `Next` only there. An empty page with a cursor isn't the last; "there is more" without a cursor is an error.
+- **Whether part of a list is of use.** Half a list looks like a whole one, so whoever returns it returns nothing with the error, or says that it is a part.
+- **What happens when the list changes while it is read.** An item can then come twice or be missed. Look in the API's documentation for an order that doesn't move, and skip ids seen before if twice does harm.
+- **What the project has already.** Keep its own page size, filters and client. Nothing has to call `All`.
+
+## In use
+
+**Whoever needs the whole list gets all of it or an error.**
+[httpclient/pages/example_test.go:15](../httpclient/pages/example_test.go#L15)
+```go
+func wholeList(songs iter.Seq2[string, error]) ([]string, error) {
+	var list []string
+	for song, err := range songs {
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, song)
+	}
+	return list, nil
+}
+```
+
+**Whoever needs one item stops there, and no further page is asked for.** "Not found" counts only when the loop ended without an error.
+[httpclient/pages/example_test.go:26](../httpclient/pages/example_test.go#L26)
+```go
+func firstMatch(songs iter.Seq2[string, error], prefix string) (string, bool, error) {
+	for song, err := range songs {
+		if err != nil {
+			return "", false, err
+		}
+		if strings.HasPrefix(song, prefix) {
+			return song, true, nil
+		}
+	}
+	return "", false, nil
+}
+```

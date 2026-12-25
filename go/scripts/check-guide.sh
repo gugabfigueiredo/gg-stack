@@ -19,8 +19,12 @@ holds a pattern itself.
 
 A pattern's contract is its sections Outcomes, Yours to decide and In use. Fails
 when one of them is there without the others, when a row under Outcomes doesn't
-have the form | `Name` | means | do |, when the pattern's code doesn't have that
-name, and when In use quotes no example_test.go.
+have the form | `Name` | means | do |, when the code the pattern quotes doesn't
+have that name, and when In use quotes no example_test.go.
+
+A pattern that says Specializes [Another](another.md) under its title has to be
+linked from that one's Constraints. One that is composed lists at least two
+patterns under Made of. Neither relation may lead back to where it started.
 EOF
   exit 2
 }
@@ -118,9 +122,11 @@ fi
 contracts() {
   awk -v H="$(printf '\043')" '
     function fail(msg) { print "check-guide: " file ": " msg > "/dev/stderr"; bad = 1 }
-    function has(name,   line, found) {
-      while ((getline line < code) > 0) if (line ~ "(^|[^A-Za-z0-9_])" name "([^A-Za-z0-9_]|$)") found = 1
-      close(code)
+    function has(name,   i, line, found) {
+      for (i = 1; i <= codes; i++) {
+        while ((getline line < code[i]) > 0) if (line ~ "(^|[^A-Za-z0-9_])" name "([^A-Za-z0-9_]|$)") found = 1
+        close(code[i])
+      }
       return found
     }
     function settle() {
@@ -129,20 +135,49 @@ contracts() {
       if (o && rows < 3) fail("no outcomes")
       if (u && !example) fail("In use quotes no example_test.go")
     }
-    FNR == 1 { settle(); file = FILENAME; o = y = u = rows = example = 0; code = section = "" }
+    FNR == 1 { settle(); file = FILENAME; o = y = u = rows = example = codes = 0; section = "" }
     $0 ~ "^" H H " " { section = substr($0, 4); o += section == "Outcomes"; y += section == "Yours to decide"; u += section == "In use" }
     /^\[[^]]+\]\(\.\.\// { path = $0; sub(/^.*\(\.\.\//, "", path); sub(H ".*$", "", path)
-                              if (code == "") code = path
+                              if (path !~ /_test\.go$/) code[++codes] = path
                               if (section == "In use" && path ~ /example_test\.go$/) example = 1 }
     section == "Outcomes" && /^\|/ && ++rows > 2 {
       if ($0 !~ /^\| `[A-Za-z]+` \| [^|]+ \| [^|]+ \|$/) { fail("another form: " $0); next }
       split($0, cell, "`")
-      if (!has(cell[2])) fail(code " has no " cell[2])
+      if (!has(cell[2])) fail("the code it quotes has no " cell[2])
     }
     END { settle(); exit bad }
   ' guide/*.md
 }
 contracts || bad=1
+
+relations() {
+  awk -v H="$(printf '\043')" '
+    function fail(msg) { print "check-guide: " msg > "/dev/stderr"; bad = 1 }
+    function settle() { if (made && parts < 2) fail(file ": Made of lists fewer than two patterns") }
+    FNR == 1 { settle(); file = FILENAME; sub(/^guide\//, "", file); section = ""; made = parts = 0 }
+    $0 ~ "^" H H " " { section = substr($0, 4); if (section == "Made of") made = 1 }
+    {
+      line = $0
+      while (match(line, /\]\([a-z0-9-]+\.md\)/)) {
+        link = substr(line, RSTART + 2, RLENGTH - 3); line = substr(line, RSTART + RLENGTH)
+        if (FNR == 3 && $0 ~ /Specializes \[/) { general[file] = link; print file, link }
+        if (section == "Constraints") offers[file, link] = 1
+        if (section == "Made of") { parts++; print file, link }
+      }
+    }
+    END {
+      settle()
+      for (file in general) if (!offers[general[file], file]) fail(file " specializes " general[file] ", whose Constraints don\047t name it")
+      exit bad
+    }
+  ' guide/*.md
+}
+if ! pairs=$(relations); then
+  bad=1
+elif ! tsort <<<"$pairs" >/dev/null 2>&1; then
+  echo "check-guide: patterns that specialize or contain each other in a circle" >&2
+  bad=1
+fi
 
 if grep -n '^\*\(Valid\|Trial\)' STYLE.md >&2; then
   echo "check-guide: STYLE.md holds a pattern; give it a file in guide/" >&2

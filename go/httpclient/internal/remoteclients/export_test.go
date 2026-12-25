@@ -156,5 +156,9 @@ func (f *ExportsFake) start(w http.ResponseWriter, r *http.Request, id string) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
+	if f.Known == nil {
+		f.Known = map[string]bool{}
+	}
+	f.Known[id] = true
 	fmt.Fprint(w, `{}`)
 }

@@ -12,6 +12,16 @@ How we write Go: patterns, architecture and handling failure. Each directory her
 - **A trial is an offer.** Review doesn't hold code to it, see Status below.
 - **Line-level style has no rules.** Branches, naming details and layout are a judgement call; the code here is the reference.
 
+## What a pattern is
+
+A pattern is a complete solution for a problem that has been solved. It is written down after the solution delivered, and found again by its problem. When it stops solving the problem, it is changed.
+
+- **The problem is general, the constraints make it specific.** Describe what goes wrong, without the technology or the use: a list in pages is the same problem from an API, a database or a file.
+- **A constraint is a fact about the case at hand**: how another system answers, what does harm, a rule of the business. Once confirmed it is as hard as any other. Look it up or test it; ask a person for a rule of the business. The pattern names it, the project supplies it.
+- **A constraint that changes the solution leads to a pattern that specializes this one.** One that changes a value is under "Yours to decide".
+- **A pattern made of others points to them** and holds only what they can't know: their order, what passes between them, and what happens when one fails halfway.
+- **What a new constraint breaks gets a specialization; what was wrong is changed for everyone.**
+
 ## When gg-stack has no answer
 
 A case is uncovered when it needs a choice of pattern, architecture or failure handling that neither this guide, the code it quotes nor the repo at hand settles. Don't pick silently: stop before writing that part and ask the human, with a proposal ready to accept.

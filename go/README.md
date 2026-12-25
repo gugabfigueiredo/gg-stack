@@ -28,8 +28,9 @@ A trial has worked in one place, or is being tried out. If none of these is your
 | "Too many requests" can mean slow down or come back tomorrow | limit refused | [Throttled or spent](guide/throttled-or-spent.md) |
 | What a refusal means depends on the application, and the client decides it for all of them | refused | [Injected meaning](guide/injected-meaning.md) (trial) |
 | A failure may pass if repeated, but the client doesn't know whether repeating is safe or wanted | source-fails lost-or-twice | [Injected retry](guide/injected-retry.md) (trial) |
-| The API answers "started" and has the result minutes or hours later | takes-long | [Remote job](guide/remote-job.md) (trial) |
+| Another system answers "started" and has the result minutes or hours later | takes-long | [Remote job](guide/remote-job.md) |
 | The answer to a request that starts expensive work gets lost, and trying again starts it twice | lost-or-twice source-fails crash | [Submit once](guide/submit-once.md) |
+| We need more data than one export job may cover, and a failure halfway mustn't start the jobs again | takes-long in-pieces crash | [Export in windows](guide/export-in-windows.md) (trial) |
 | An API gives only so many days of data per request, and we need a longer period | limit in-pieces | [Range in windows](guide/range-in-windows.md) |
 | An API refuses a request because its answer would be too large | limit in-pieces refused | [Split what is too large](guide/split-what-is-too-large.md) |
 | A batch is answered with success although some of its items were refused | refused in-pieces lost-or-twice | [Batch that fails in part](guide/batch-that-fails-in-part.md) |

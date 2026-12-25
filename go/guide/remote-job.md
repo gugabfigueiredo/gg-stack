@@ -1,16 +1,70 @@
 # Remote job
 
-*Trial.*
+*Valid.*
 
-- **Problem.** The API answers "started" and has the result minutes or hours later. A client method that waits for it holds its caller, can't be resumed after a restart, and fixes the pace of checking for everyone.
-- **Fits** work the API gives an id to. Not a slow request that answers on the same connection.
-- **Costs** three calls instead of one, and an id to keep. Save it before waiting, or submit once, or a restart starts the job again.
+- **Problem.** Another system does the work in its own time: it answers "started" at once and has the result minutes or hours later. A call that waits for it holds its caller, and after a restart nobody knows which job was ours.
+- **Fits** work that gets an id to ask about it. Not a slow request that answers on the same connection.
+- **Costs** three calls instead of one, and an id to keep.
 
-**The client starts, checks and fetches, and returns at once each time; the caller owns the wait.** A program that can stay around uses `remotejob.Wait`; a workflow uses its own timer. A state nobody has seen before is an error, not a reason to keep waiting.
+**Starting, checking and fetching each return at once; the caller owns the wait.** A program that can stay around uses `remotejob.Wait`; a workflow uses its own timer.
+[httpclient/remotejob/remotejob.go:27](../httpclient/remotejob/remotejob.go#L27)
+```go
+// Check asks the API once and returns at once.
+type Check func(ctx context.Context) (Status, error)
+```
+
+**The id is saved before the wait.** The system that takes the job answers with an id; whoever comes back after a restart goes on with that one.
+[httpclient/remotejob/remotejob_example_test.go:33](../httpclient/remotejob/remotejob_example_test.go#L33)
+```go
+if _, ok := savedTickets[film]; !ok {
+	ticket, err := lab.start(film)
+	if err != nil {
+		return err
+	}
+	savedTickets[film] = ticket
+}
+```
+
+**A state nobody has seen before is an error,** not a reason to keep waiting.
 [httpclient/remoteapi/exports.go:44](../httpclient/remoteapi/exports.go#L44)
 ```go
-	case "failed", "expired":
-		return remotejob.Status{State: remotejob.Failed, Reason: export.Reason}, nil
-	}
-	return remotejob.Status{}, fmt.Errorf("remoteapi: unknown export state %q", export.State)
+case "failed", "expired":
+	return remotejob.Status{State: remotejob.Failed, Reason: export.Reason}, nil
+}
+return remotejob.Status{}, fmt.Errorf("remoteapi: unknown export state %q", export.State)
+```
+
+## Constraints
+
+| If | Then |
+|---|---|
+| a second start does no harm | nothing more: a job whose id got lost is started again |
+| a second start does harm | [Submit once](submit-once.md): the id may never reach you, so the work needs a name before the first call |
+
+## Outcomes
+
+| Outcome | Means | Do |
+|---|---|---|
+| `Running` | not finished | keep the id, check again later |
+| `Done` | the result is there | fetch it |
+| `Failed` | it ended without a result, and checking again won't change that | hand on the reason; let go of the id if the work may be started again |
+| `err` | the check failed, or the wait was over first; the job goes on | keep the id, and go on with the same job later |
+
+## Yours to decide
+
+- **How often to check**, and how long to wait in all. `Wait` ends when its context does.
+- **Whether a failed check ends the wait.** Here it does; the saved id makes coming back cheap.
+- **What the project has already.** Keep its own states and timers. Nothing has to call `Wait`.
+
+## In use
+
+**A run that was cut short goes on with the same job; only a failed one is started again.**
+[httpclient/remotejob/remotejob_example_test.go:40](../httpclient/remotejob/remotejob_example_test.go#L40)
+```go
+check := func(context.Context) (remotejob.Status, error) { return lab.check(savedTickets[film]) }
+err := remotejob.Wait(ctx, check, func(int) time.Duration { return time.Hour })
+if errors.Is(err, remotejob.ErrFailed) {
+	delete(savedTickets, film)
+}
+return err
 ```

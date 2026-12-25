@@ -43,13 +43,16 @@ done
 for file in guide/*.md; do
   name="$(basename "$file" .md)"
   check "no tag leads to $name" "^$name\$" "$reached"
-  shown="$("$find" --show "$name")"
+  shown="$("$find" --show "$name")" || check "--show $name fails" '^yes$' no
   check "$name is shown without its code" '^package ' "$shown"
   code="$(grep -m 1 -E '^/.*\.go$' <<<"$shown")"
   [[ ! -f "${code%.go}_test.go" ]] || check "$name is shown without its test" '^Test yours the same way' "$shown"
   size="$(wc -m <<<"$shown")"
   check "$name takes $size characters, more than $LARGEST" '^yes$' "$([[ "$size" -le "$LARGEST" ]] && echo yes)"
 done
+
+check "a composite doesn't lead to its parts" 'Related pattern: .* --show range-in-windows$' "$("$find" --show export-in-windows)"
+check "a pattern in use is shown without its example" '^In use, as a test:' "$("$find" --show submit-once)"
 
 plain="$(cd "$here/plain" && "$find" takes-long crash)"
 check "a program without Temporal is shown its patterns" '^$' "$(grep -E 'Temporal:' <<<"$plain" || true)"
