@@ -4,6 +4,15 @@ How we write Go: patterns, architecture and handling failure. Each directory her
 
 *over* names what a rule beat where the code it came from disagreed.
 
+## Principles
+
+- **First, do no harm — in what we commit, push, and run for real.**
+  - *In shipped code:* never guess across harm that can't be undone — money, messages, lost data, or state that isn't ours. When a call's outcome is unknown or a question under "Ask first" stays open, change nothing irreversible, keep the saved state intact, and ask (or stop and report when nobody can answer).
+  - *With this guide:* this guide exists to prevent bugs and drift, never to degrade a working codebase or force an ill-fitting design. In an existing repo with established conventions (`3+` places or a linter/architecture choice), the repo's conventions outrank this guide. If a valid rule or pattern conflicts with a confirmed constraint and obeying it would cause harm, data risk, or needless cost, **neither obey blindly nor deviate silently** — stop and challenge it (see [When a rule or pattern does harm here](#when-a-rule-or-pattern-does-harm-here)). A rule here that causes harm in practice is amended or removed immediately.
+- **Investigate like Dr. House — stress-test to see where and how it breaks.**
+  - Assumptions, polite docs, and passing happy-path tests lie. During investigation and verification — inside a disposable copy, local stand-in, or safe trial where probing causes no real-world harm — actively provoke failure instead of reading passively.
+  - Rule out competing causes by falsification and push every seam until it breaks (or shows where it will break next): cut responses short, lose answers after side effects, kill and restart mid-operation, replay duplicates, hit rate/size/TTL limits, and race concurrent callers. Only what survives adversarial provocation is ready for the Hippocratic bar of commit and push.
+
 ## How it is enforced
 
 - **A rule has an implementation here**: code it quotes, or a check that fails without it. A rule that has neither is missing its code, or it is too rigid and really a pattern for one problem. Add the code or change the rule.
@@ -18,6 +27,7 @@ A pattern is a complete solution for a problem that has been solved. It is writt
 
 - **The problem is general, the constraints make it specific.** Describe what goes wrong, without the technology or the use: a list in pages is the same problem from an API, a database or a file.
 - **A constraint is a fact about the case at hand**: how another system answers, what does harm, a rule of the business. Once confirmed it is as hard as any other. Look it up or test it; ask a person for a rule of the business. The pattern names it, the project supplies it.
+- **How another system behaves is a question until something answers it.** A pattern lists the questions its problem brings under "Ask first", each with what depends on the answer; it never states the answer. The system at hand may raise more. One that stays open isn't filled in silently.
 - **A constraint that changes the solution leads to a pattern that specializes this one.** One that changes a value is under "Yours to decide".
 - **A pattern made of others points to them** and holds only what they can't know: their order, what passes between them, and what happens when one fails halfway.
 - **What a new constraint breaks gets a specialization; what was wrong is changed for everyone.**
@@ -39,6 +49,22 @@ Proven when:            <what would show that it works here>
 - Accepted: build it in the repo at hand and leave gg-stack alone. It has to solve the problem there first; then it comes here as a trial, with the code that shows it.
 - An evaluation or a sweep for patterns works the other way round: the code it compares already runs, so the decision is made here first and applied where the code lives.
 - Only when you run where nobody can answer: follow the closest pattern and put the proposal in the final report. Not when a wrong choice does harm that can't be undone: then change nothing, and report.
+
+## When a rule or pattern does harm here
+
+When `gg-stack` does have a valid rule or pattern for the problem, silent deviation is forbidden — and blind obedience when a confirmed constraint makes that rule or pattern harmful or demonstrably worse is forbidden too. Stop before writing that part and convince the human:
+
+```
+gg-stack rule/pattern:  <file:line or pattern name>
+Conflicts here with:    <confirmed constraint or repo convention, with source>
+Harm if obeyed:         <what breaks, leaks, repeats, or costs unnecessarily>
+Proposal:               <the deviation or specialization, over a short snippet>
+Proven when:            <the test or measurement that proves it outperforms the rule here>
+```
+
+- Accepted for this repo only: document the external constraint with a `WHY:` comment in the code.
+- Accepted as a general gap: specialize or amend the pattern here so the next case doesn't hit the same trap.
+- Where nobody can answer: if obeying could do irreversible harm, stop and report without executing the harmful path; if the difference is only cost or convenience, follow the valid rule and put the challenge in the final report.
 
 ## What stays out
 

@@ -19,6 +19,7 @@ func TestStarter_Start(t *testing.T) {
 		name            string
 		jobs            *JobsFake
 		again           func(int, Status) bool
+		matches         func(Status) bool
 		expectedOutput  string
 		expectedStarted []string
 		expectedError   error
@@ -87,11 +88,23 @@ func TestStarter_Start(t *testing.T) {
 			again:         upTo(3),
 			expectedError: errors.New("job copy-1: unknown state 0"),
 		},
+		{
+			name:           "existing job matches our work - should return that one",
+			jobs:           &JobsFake{Jobs: map[string]Status{"copy-1": {State: Running, Reason: "ours"}}},
+			matches:        func(st Status) bool { return st.Reason == "ours" },
+			expectedOutput: "copy-1",
+		},
+		{
+			name:          "existing job belongs to someone else - should return ErrIDCollision and start nothing",
+			jobs:          &JobsFake{Jobs: map[string]Status{"copy-1": {State: Done, Reason: "other"}}},
+			matches:       func(st Status) bool { return st.Reason == "ours" },
+			expectedError: fmt.Errorf("job copy-1: %w", ErrIDCollision),
+		},
 	}
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			starter := Starter{Submit: tc.jobs.Submit, Check: tc.jobs.Check, Again: tc.again}
+			starter := Starter{Submit: tc.jobs.Submit, Check: tc.jobs.Check, Again: tc.again, Matches: tc.matches}
 			output, err := starter.Start(context.Background(), "copy")
 			if tc.expectedError != nil {
 				assert.EqualError(t, err, tc.expectedError.Error())

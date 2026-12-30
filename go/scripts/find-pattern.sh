@@ -5,6 +5,7 @@ usage() {
   cat >&2 <<'EOF'
 usage: scripts/find-pattern.sh                  the kinds of problem, as tags
        scripts/find-pattern.sh <tag>...         the problems with any of these tags, best match first
+       scripts/find-pattern.sh --search <q>...  weighted fuzzy search over classifying, identity and coarse tags
        scripts/find-pattern.sh --show <name>    one pattern, its code and its test
        scripts/find-pattern.sh --none           no pattern fits: what to do then
 
@@ -37,7 +38,7 @@ list_tags() {
   echo "What kind of problem is it? Choose every tag that fits:"
   echo
   rows Tags | awk -F '|' '{ printf "  %-15s%s\n", $1, $2 }'
-  printf '\nThen: %s <tag>...\n' "$self"
+  printf '\nThen: %s <tag>...\nOr:   %s --search <symptom-or-tag>...\n' "$self" "$self"
 }
 
 list_problems() {
@@ -51,21 +52,94 @@ list_problems() {
     [[ "$tag" != temporal ]] || temporal=1
   done
   ! uses_temporal || temporal=1
-  found="$(rows Problems | awk -F '|' -v asked="$*" -v temporal="$temporal" '
+  found="$(awk -F ' *[|] *' -v asked="$*" -v temporal="$temporal" -v H="$(printf '\043')" '
     BEGIN { n = split(asked, want, " ") }
-    {
-      score = 0
-      for (i = 1; i <= n; i++) if (index(" " $2 " ", " " want[i] " ")) score++
-      if (!score || (!temporal && index(" " $2 " ", " temporal "))) next
-      name = $3; sub(/^.*\(guide\//, "", name); sub(/\.md\).*$/, "", name)
-      printf "%d\t%d\t%s\t%s\n", score, NR, name, $1
-    }' | sort -t "$(printf '\t')" -k 1,1nr -k 2,2n | awk -F '\t' '{ printf "  %s\n      %s\n", $3, $4 }')"
+    $0 ~ "^" H H " " { sec = substr($0, 4); row = 0; next }
+    sec == "Problems" && NF > 3 && ++row > 2 {
+      name = $4; sub(/^.*\(guide\//, "", name); sub(/\.md\).*$/, "", name)
+      order[++np] = name; prob[name] = $2; coarse[name] = $3
+      next
+    }
+    sec == "Pattern tags" && NF > 3 && ++row > 2 { ident[$2] = $4; next }
+    END {
+      for (p = 1; p <= np; p++) {
+        name = order[p]
+        score = 0
+        for (i = 1; i <= n; i++) if (index(" " coarse[name] " ", " " want[i] " ")) score++
+        if (!score || (!temporal && index(" " coarse[name] " ", " temporal "))) continue
+        printf "%d\t%d\t%s\t%s\t%s\n", score, p, name, ident[name], prob[name]
+      }
+    }' "$root/README.md" | sort -t "$(printf '\t')" -k 1,1nr -k 2,2n | awk -F '\t' '{ printf "  %s\n      [%s] %s\n", $3, $4, $5 }')"
   if [[ -z "$found" ]]; then
     printf 'No problem has these tags. Try others: %s\nIf none is yours: %s --none\n' "$self" "$self"
     return
   fi
   printf 'Is one of these your problem? They have at least one of your tags; the best match is first.\n\n%s\n\n' "$found"
   printf 'Yes: %s --show <name>\nNo:  try other tags. If none is yours: %s --none\n' "$self" "$self"
+}
+
+search_problems() {
+  local temporal=0 term found
+  for term in "$@"; do
+    [[ "${term,,}" != *temporal* ]] || temporal=1
+  done
+  ! uses_temporal || temporal=1
+  found="$(awk -F ' *[|] *' -v asked="$*" -v temporal="$temporal" -v H="$(printf '\043')" '
+    BEGIN {
+      nq = split(tolower(asked), q, /[[:space:],]+/)
+      split("the and for not has have had that this with from are was were all one can its into after before when where what why how who never always only some every more than then also does did", sw, " ")
+      for (k in sw) stop[sw[k]] = 1
+    }
+    $0 ~ "^" H H " " { sec = substr($0, 4); row = 0; next }
+    sec == "Problems" && NF > 3 && ++row > 2 {
+      name = $4; sub(/^.*\(guide\//, "", name); sub(/\.md\).*$/, "", name)
+      order[++np] = name
+      prob[name] = $2
+      coarse[name] = tolower($3)
+      next
+    }
+    sec == "Pattern tags" && NF > 3 && ++row > 2 {
+      ctags[$2] = tolower($3)
+      ident[$2] = tolower($4)
+      next
+    }
+    END {
+      for (p = 1; p <= np; p++) {
+        name = order[p]
+        if (!temporal && index(" " coarse[name] " ", " temporal ")) continue
+        score = 0
+        nc = split(ctags[name] " " coarse[name], tags, /[[:space:]]+/)
+        ni = split(ident[name], idents, /[[:space:]]+/)
+        lprob = tolower(prob[name])
+        for (i = 1; i <= nq; i++) {
+          term = q[i]
+          if (term == "" || (term in stop)) continue
+          best = 0
+          for (j = 1; j <= ni; j++) {
+            if (idents[j] == term) { best = 6; break }
+            if (length(term) >= 4 && index(idents[j], term) && best < 3) best = 3
+          }
+          if (best < 4) {
+            for (j = 1; j <= nc; j++) {
+              if (tags[j] == term) { best = 4; break }
+              if (length(term) >= 4 && (index(tags[j], term) || index(term, tags[j])) && best < 2) best = 2
+            }
+          }
+          if (best == 0 && length(term) >= 4 && index(lprob, term)) best = 1
+          score += best
+        }
+        if (score >= 4) printf "%d\t%d\t%s\t%s\t%s\n", score, p, name, ident[name], prob[name]
+      }
+    }
+  ' "$root/README.md" | sort -t "$(printf '\t')" -k 1,1nr -k 2,2n | head -n 8 | awk -F '\t' '{ printf "  %s  [%s] (score %s)\n      %s\n", $3, $4, $1, $5 }')"
+  if [[ -z "$found" ]]; then
+    printf 'No pattern matched "%s" (use failure symptoms like outage, polling, 429, duplicate — not domain nouns).\n\n' "$*"
+    list_tags
+    printf 'If none is yours: %s --none\n' "$self"
+    return
+  fi
+  printf 'Closest patterns by weighted tag search (best match first):\n\n%s\n\n' "$found"
+  printf 'Yes: %s --show <name>\nNo:  refine terms or tags. If none is yours: %s --none\n' "$self" "$self"
 }
 
 print_file() {
@@ -121,6 +195,7 @@ case "${1-}" in
 "") list_tags ;;
 --none) [[ -z "${2-}" ]] || usage; none ;;
 --show) [[ -n "${2-}" && -z "${3-}" ]] || usage; show "$2" ;;
+--search) shift; [[ "$#" -gt 0 ]] || usage; search_problems "$@" ;;
 -*) usage ;;
 *) list_problems "$@" ;;
 esac

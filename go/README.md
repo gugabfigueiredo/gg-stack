@@ -58,3 +58,37 @@ A trial has worked in one place, or is being tried out. If none of these is your
 | in-pieces | data comes in pieces, or has to be cut into pieces |
 | out-of-date | a copy, token, setting or running program is behind what is true now |
 | temporal | the code is a Temporal workflow or activity |
+
+## Pattern tags
+
+Classifying tags map everyday symptoms to patterns for weighted fuzzy search (`scripts/find-pattern.sh --search <term>...`). Identity tags separate neighbors that share the same classifying tags.
+
+| Pattern | Classifying tags | Identity |
+|---|---|---|
+| save-progress-after-the-work | checkpoint cursor resume bookmark crash-recovery sync | scope:cursor-loop |
+| acknowledge-or-redeliver | queue ack nack dlq poison-message redelivery consumer | scope:message-queue |
+| last-known-value | cache stale fallback degraded availability outage | freshness:stale-ok |
+| shared-memory-budget | memory oom semaphore bytes concurrent-jobs allocation | limit:memory-budget |
+| check-first-undo-only-your-own | cleanup rollback partial-state idempotent-setup temp-files | scope:local-undo |
+| session-resolver | auth token 401 expiry refresh singleflight login | auth:token-refresh |
+| shared-pacer | rate-limit throttle 429 pacing shared-client concurrency | limit:shared-rate |
+| pages-as-a-sequence | pagination cursor iterator next-page stalled-page list | paging:cursor-seq |
+| failures-by-kind | error-classification sentinel http-status api-error transport | errors:typed-kind |
+| throttled-or-spent | 429 retry-after quota rate-limit backoff budget-exhausted | limit:rate-vs-quota |
+| injected-meaning | error-mapping policy status-code app-specific client-errors | errors:injected-policy |
+| injected-retry | retry backoff transient-error 503 timeout http-client | side-effect:safe-to-repeat |
+| remote-job | async-job polling long-running status-check job-id | side-effect:async-poll |
+| submit-once | idempotency idempotency-key duplicate double-charge 504 timeout outbox lost-answer | side-effect:irreversible |
+| export-in-windows | export time-range date-chunks async-job resume-export | window:async-job |
+| range-in-windows | date-range time-window chunking period api-window | window:sync-query |
+| split-what-is-too-large | 413 payload-too-large response-size bisect subdivide | failure:response-size |
+| batch-that-fails-in-part | bulk partial-failure batch-items mixed-status 207 | failure:per-item |
+| fan-out-on-one-selector | temporal fan-out selector concurrent-activities dynamic-work | temporal:fan-out |
+| stop-everything-once | temporal cancel-all fail-fast abort-siblings | temporal:fail-fast |
+| cleanup-that-survives-cancellation | temporal disconnected-context cleanup compensation cancel | temporal:cleanup |
+| expected-outcomes-are-data | temporal non-retryable business-outcome activity-result | temporal:data-outcome |
+| resume-from-the-heartbeat | temporal heartbeat long-activity worker-restart progress | temporal:heartbeat |
+| wait-in-the-workflow | temporal timer sleep durable-wait delay | temporal:timer-wait |
+| checkpoint-drain-continue-as-new | temporal continue-as-new history-limit long-running-workflow | temporal:continue-as-new |
+| reconcile-what-is-declared-with-what-is-live | temporal schedule drift reconcile declarative | temporal:reconcile |
+| replay-recorded-histories | temporal replay determinism versioning workflow-history | temporal:replay |

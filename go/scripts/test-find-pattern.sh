@@ -64,5 +64,10 @@ check "nothing says how to raise an uncovered problem" "^gg-stack doesn.t cover:
 check "a list doesn't say what to do when none fits" "find-pattern.sh --none$" "$plain"
 check "a path is accepted as a name" 'no pattern' "$("$find" --show ../STYLE 2>&1 || true)"
 
+check "fuzzy search misses submit-once for idempotency duplicate 504" '^submit-once ' "$(names "$(cd "$here/plain" && "$find" --search idempotency duplicate 504)" | head -n 1)"
+check "identity tag fails to prefer submit-once over injected-retry" '^submit-once ' "$(names "$(cd "$here/plain" && "$find" --search retry side-effect:irreversible)" | head -n 1)"
+check "identity tag fails to prefer injected-retry over submit-once" '^injected-retry ' "$(names "$(cd "$here/plain" && "$find" --search retry side-effect:safe-to-repeat)" | head -n 1)"
+check "fuzzy search misses throttled-or-spent for 429 quota" '^throttled-or-spent ' "$(names "$(cd "$here/plain" && "$find" --search 429 retry-after quota)" | head -n 1)"
+
 [[ "$misses" -eq 0 ]] || exit 1
 echo "find-pattern: ok"
