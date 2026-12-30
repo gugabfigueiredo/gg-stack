@@ -27,6 +27,15 @@ if err != nil {
 }
 ```
 
+## Ask first
+
+| Question | Why it matters |
+|---|---|
+| Does the answer name each item, and how: by id, or by its place in the batch? | matched wrongly, the good ones are sent again and the bad ones are lost |
+| Which refusals are for good? | one that would have passed later is lost as `Rejected`; one that never passes comes back in every run |
+| Can a failed call have written some items? | then they are `Unknown`, not `Unprocessed` |
+| Does it recognize an item it has seen, and for how long? | only then does a second time do no harm |
+
 ## Constraints
 
 | If | Then |

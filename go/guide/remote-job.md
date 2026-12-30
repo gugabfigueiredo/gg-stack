@@ -34,6 +34,15 @@ case "failed", "expired":
 return remotejob.Status{}, fmt.Errorf("remoteapi: unknown export state %q", export.State)
 ```
 
+## Ask first
+
+| Question | Why it matters |
+|---|---|
+| Is "failed" final, and can part of the work have been done? | a job that still goes on, or left half its work, makes a new start do harm |
+| How long does it keep a job and its result? | whoever comes back later finds nothing, and that must not pass for "never started" |
+| Can a job stay unfinished for good? | then the wait needs an end, and somebody who hears of it |
+| Which states are there, and can new ones come? | an unknown one stops the wait with an error |
+
 ## Constraints
 
 | If | Then |

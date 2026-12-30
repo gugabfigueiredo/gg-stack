@@ -19,3 +19,12 @@ if wait, ok := t.throttled(resp); ok {
 ```go
 if deadline, ok := ctx.Deadline(); ok && next.After(deadline) {
 ```
+
+## Ask first
+
+| Question | Why it matters |
+|---|---|
+| Whom does the limit count: a key, a user, an account, an address? | the pacer has to be shared by exactly those |
+| What does it count: requests, or a cost for each? | evenly paced requests can still go over it |
+| Do refused requests count too? | trying again then makes it longer |
+| Who else uses the same limit? | our share is smaller than what the documentation says |

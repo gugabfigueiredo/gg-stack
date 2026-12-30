@@ -30,3 +30,12 @@ if stored.AccessToken != rejected && u.now().Before(stored.ExpiresAt.Add(-expiry
 }
 return u.exchange(ctx, stored.RefreshToken)
 ```
+
+## Ask first
+
+| Question | Why it matters |
+|---|---|
+| How does it say that a token is refused, and does anything else look the same? | a missing permission is no reason for a refresh |
+| Did the refused request do nothing? | sending it again could do it twice |
+| Does a refresh retire the old refresh token, and at once? | a lost answer then locks the user out, and processes need the lock |
+| Does a new token end the ones before it? | then processes that each fetch their own keep throwing each other out |

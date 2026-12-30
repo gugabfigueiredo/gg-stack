@@ -16,3 +16,11 @@ case resp.Header.Get("X-Limit") == "daily":
 }
 return apierror.ErrThrottled
 ```
+
+## Ask first
+
+| Question | Why it matters |
+|---|---|
+| Which limits are there, and what does each refusal look like? | the wrong kind waits a second all day, or a day for nothing |
+| When does the allowance come back: at a fixed time, in which time zone, or bit by bit? | coming back too early only fails again |
+| Who else spends it? | it can be gone although we did little |

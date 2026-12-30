@@ -25,6 +25,9 @@ have that name, and when In use quotes no example_test.go.
 A pattern that says Specializes [Another](another.md) under its title has to be
 linked from that one's Constraints. One that is composed lists at least two
 patterns under Made of. Neither relation may lead back to where it started.
+
+Every row under Ask first is a question with what depends on it:
+| Question? | why it matters |.
 EOF
   exit 2
 }
@@ -140,6 +143,7 @@ contracts() {
     /^\[[^]]+\]\(\.\.\// { path = $0; sub(/^.*\(\.\.\//, "", path); sub(H ".*$", "", path)
                               if (path !~ /_test\.go$/) code[++codes] = path
                               if (section == "In use" && path ~ /example_test\.go$/) example = 1 }
+    section == "Ask first" && /^\|/ && ++asked[file] > 2 && !/^\| [^|]+[?] \| [^|]+ \|$/ { fail("not a question: " $0) }
     section == "Outcomes" && /^\|/ && ++rows > 2 {
       if ($0 !~ /^\| `[A-Za-z]+` \| [^|]+ \| [^|]+ \|$/) { fail("another form: " $0); next }
       split($0, cell, "`")

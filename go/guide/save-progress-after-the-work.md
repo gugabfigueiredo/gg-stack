@@ -16,3 +16,12 @@ if err := store.Save(ctx, batch.Next); err != nil {
 	return fmt.Errorf("save position %v: %w", batch.Next, err)
 }
 ```
+
+## Ask first
+
+| Question | Why it matters |
+|---|---|
+| Can items still arrive behind the position? | they are never read, and nobody notices |
+| Can two items share a position? | stopping between them loses one |
+| How long does a position stay valid at the source? | after a long stop it can't be read from any more |
+| Does applying a batch twice do no harm? | after a crash that is what happens |

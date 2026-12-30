@@ -27,3 +27,11 @@ if half <= 0 {
 	return Window{}, Window{}, false
 }
 ```
+
+## Ask first
+
+| Question | Why it matters |
+|---|---|
+| Which answer means "too large", and only that? | anything else is repeated for nothing, in ever smaller pieces |
+| Does a refused request leave nothing behind? | the halves do part of the work a second time |
+| Do two halves give the same as the whole? | totals, rankings and distinct counts can't simply be joined |

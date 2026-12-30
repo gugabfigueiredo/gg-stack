@@ -34,6 +34,14 @@ for window := range timewindow.Split(from, to, remoteapi.MaxExportRange) {
 	}
 ```
 
+## Ask first
+
+| Question | Why it matters |
+|---|---|
+| Can data in a past window still change or arrive late? | a job that is found again gives the old answer |
+| How long does a finished job keep its result? | a later run has to start it again, which may cost |
+| Is there a limit on jobs, and who else spends it? | a long range can use up what others need |
+
 ## Outcomes
 
 | Outcome | Means | Do |

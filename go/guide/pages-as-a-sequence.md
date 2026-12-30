@@ -15,6 +15,14 @@ if seen[page.Next] {
 }
 ```
 
+## Ask first
+
+| Question | Why it matters |
+|---|---|
+| How does it say that there is no more? | an empty page can come before the end |
+| Can a cursor expire? | a slow reader has to start over |
+| Does the order stay put while we read? | otherwise items come twice or are missed |
+
 ## Outcomes
 
 | Outcome | Means | Do |

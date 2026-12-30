@@ -26,3 +26,12 @@ if asideErr := c.SetAside(ctx, m, err); asideErr != nil {
 }
 return Ack, err
 ```
+
+## Ask first
+
+| Question | Why it matters |
+|---|---|
+| When does the queue give a message back? | work that takes longer is done twice at the same time |
+| Does it count attempts, and does it drop a message by itself? | one can be gone before it was set aside |
+| Does it keep an order, and does one message hold up the rest? | then a message that waits stops everything behind it |
+| Does an acknowledgement that got lost bring the message back? | then the handler sees work it has already done |

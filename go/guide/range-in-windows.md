@@ -13,3 +13,12 @@ if size > 0 && from.Add(size).Before(to) {
 	end = from.Add(size)
 }
 ```
+
+## Ask first
+
+| Question | Why it matters |
+|---|---|
+| Does the end of the range count? | read wrongly, the moment between two windows is lost or comes twice |
+| Which time does it filter on: when it happened, or when it was stored or changed? | items stored late are missed by a window that was read before |
+| What is the finest time it tells apart, and in which time zone? | bounds are rounded or moved, and a gap opens |
+| Does it say so when it cuts an answer short? | a part passes for the whole window |
