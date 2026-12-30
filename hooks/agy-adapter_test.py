@@ -79,6 +79,10 @@ def main():
         'toolCall': {'name': 'edit_file', 'args': {'Path': '/r/other.go', 'Target': 'a', 'Replacement': 'b'}},
     }, env=env)
 
+    route_deny = call('PreToolUse', ROUTE, {
+        'conversationId': 'c3',
+        'toolCall': {'name': 'run_command', 'args': {'CommandLine': 'git checkout -b feat'}},
+    }, extra_args=('--deny',), env=env)
     route_ask = call('PreToolUse', ROUTE, {
         'conversationId': 'c3',
         'toolCall': {'name': 'run_command', 'args': {'CommandLine': 'git checkout -b feat'}},
@@ -144,6 +148,7 @@ def main():
         ('first Go write is denied by gg-stack-guard', 'deny', stack_first.get('decision')),
         ('gg-stack-guard denial carries the table of problems', True, 'STACK-PROBLEMS-MARKER' in stack_first.get('reason', '')),
         ('second Go edit in same conversation is allowed', 'allow', stack_second.get('decision')),
+        ('hand-typed git checkout -b is denied as wired', 'deny', route_deny.get('decision')),
         ('hand-typed git checkout -b returns ask', 'ask', route_ask.get('decision')),
         ('ordinary run_command returns allow', 'allow', route_allow.get('decision')),
         ('stale checkout read_file is denied by fresh-guard', 'deny', fresh_deny.get('decision')),

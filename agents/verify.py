@@ -28,6 +28,7 @@ WIRING = {
 SWITCHES = {'gg-stack-guard': 'GG_STACK_GUARD', 'file-guard': 'FILE_GUARD', 'fresh-guard': 'FRESH_GUARD',
             'bug-fix-guard': 'BUG_FIX_GUARD', 'plan-trigger': 'PLAN_TRIGGER'}
 LIMIT = 30
+RUNS_ON_ASK = ('codex', 'antigravity')
 for _name in [n for n in os.environ if n.startswith('GIT_')]:
     # WHY: inside a git hook these point at the repo of the hook, and the throwaway repos would be that one. https://git-scm.com/docs/githooks
     del os.environ[_name]
@@ -133,15 +134,14 @@ class Agent:
                 answers.append(self.said(r.stdout))
         return '\n'.join(a for a in answers if a) if answers else ('' if list(self.commands(event, tool, guard)) else None)
 
-    @staticmethod
-    def said(out):
+    def said(self, out):
         try:
             data = json.loads(out)
         except ValueError:
             return out.strip()
         own = data.get('hookSpecificOutput') or {}
         decision = data.get('decision') or own.get('permissionDecision')
-        if decision == 'allow':
+        if decision == 'allow' or decision in ('ask', 'force_ask') and self.name in RUNS_ON_ASK:
             return ''
         if decision:
             return 'refused: ' + (data.get('reason') or own.get('permissionDecisionReason') or decision)

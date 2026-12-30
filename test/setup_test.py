@@ -319,7 +319,16 @@ class Setup(unittest.TestCase):
             with open(script, 'w') as f:
                 f.write(text.replace('LIMIT = 30\n', 'LIMIT = 3\n'))
 
-        for agent, harm, words in (('claude', hanging, 'took longer than'), ('codex', emptied, 'nothing starts it'), ('claude', off, 'switched off by FRESH_GUARD'),
+        def asking(home):
+            wiring = next(os.path.realpath(p) for p in (home.at('.gemini', 'config', 'plugins', 'gg-stack', 'hooks.json'),
+                                                        home.at('.codex', 'hooks.json')) if os.path.exists(p))
+            with open(wiring) as f:
+                text = f.read()
+            self.assertIn(' --deny', text)
+            with open(wiring, 'w') as f:
+                f.write(text.replace(' --deny', ''))
+
+        for agent, harm, words in (('antigravity', asking, 'let through'), ('codex', asking, 'let through'), ('claude', hanging, 'took longer than'), ('codex', emptied, 'nothing starts it'), ('claude', off, 'switched off by FRESH_GUARD'),
                                    ('claude', useless, 'let through')):
             home = Home()
             home.install(agent)

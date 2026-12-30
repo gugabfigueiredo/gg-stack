@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'exec \"$HOME/.agents/hooks/agy-adapter.py\" PreToolUse \"$HOME/.agents/hooks/skill-route-guard.py\"'"
+            "command": "sh -c 'exec \"$HOME/.agents/hooks/agy-adapter.py\" PreToolUse \"$HOME/.agents/hooks/skill-route-guard.py\" --deny'"
           }
         ]
       },

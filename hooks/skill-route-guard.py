@@ -6,7 +6,7 @@ layer over them): their scripts carry gates a hand-typed command skips. This
 PreToolUse hook on Bash sees only the top-level command, so the skills' own
 scripts still run these commands freely. A match returns "ask": the user
 approves a one-off hand-run, and the reason names the skill to use instead.
-With --deny (for agents without "ask", such as Codex) it denies, and the reason
+With --deny (for agents that don't stop at "ask": Codex and Antigravity) it denies, and the reason
 tells the agent to ask the user first.
 
 Matched: git checkout -b/-B, git switch -c/-C/--create, git worktree add,

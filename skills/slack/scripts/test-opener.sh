@@ -7,6 +7,8 @@ people=$(mktemp "${TMPDIR:-/tmp}/slack-people.XXXXXX")
 trap 'rm -f "$ledger" "$ledger".* "$people"' EXIT
 fail=0
 day=$((86400))
+midday_offset=$((10#$(date -u +%H) - 12))
+export TZ="MID$midday_offset" COMMS_QUIET=19-9
 export SLACK_ME=U000ME SLACK_BOT_IDS=U000BOT
 
 thread() { # <my-ts> <their-ts> -> a two-person thread payload

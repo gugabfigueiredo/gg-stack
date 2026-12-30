@@ -9,7 +9,7 @@ with the reason. None knows which agent it serves: `agy-adapter.py` and `goose-a
 | `comment-guard` | comments that aren't a `WHY:` | yes | when the turn ends | when the turn ends | yes |
 | `gg-stack-guard` | the first Go write before the problem was looked up | yes | yes | no | yes |
 | `worktree-guard` | writes into the main checkout of production code | yes | yes | no | yes |
-| `skill-route-guard` | starting a branch or a PR by hand | asks | yes | no | asks |
+| `skill-route-guard` | starting a branch or a PR by hand | asks | yes | no | yes |
 | `fresh-guard` | work in a checkout that is behind | yes | yes | no | yes |
 | `file-guard` | two sessions in one file, and writes from an old version | yes | no | no | no |
 | `bug-fix-guard` | fixing before a test fails, ending before it passes | no | no | yes | no |
@@ -23,7 +23,14 @@ What is proven, and how:
 | | Claude Code | Codex | Goose | Antigravity |
 |---|---|---|---|---|
 | Each guard marked above refuses that agent's calls: `gg-stack verify` | yes | yes | yes | yes |
-| The real program runs the hooks and tells the model: `test/agents.py` | yes | yes | yes | **not proven** |
+| The real program runs the hooks and tells the model: `test/agents.py` | yes | yes | yes | by hand, below |
+
+Antigravity takes no stand-in model, so `test/agents.py` can't start it. Tried by hand with a login on
+2026-12-30, `agy` 1.5.25, three runs each with and without gg-stack: `comment-guard`, `gg-stack-guard`
+and `skill-route-guard` stopped it and the model got the reason. So did `fresh-guard` and
+`worktree-guard`, tried only with gg-stack, and the approval of an update went through once. It ran a
+command although a hook answered "ask" or "force_ask", so its guards must refuse. That was without a
+person to ask (`agy -p`); a session in its own window wasn't tried.
 
 Every guard is meant for every agent. A "no" above is work still to do.
 

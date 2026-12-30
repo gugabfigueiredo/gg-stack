@@ -6,7 +6,7 @@ usage: test/agents.py [claude|codex|goose ...]
 A stand-in answers as the model: it asks for one tool call that a guard must refuse, and keeps what
 the agent sends back. No login, no model, no network. Each agent runs twice, with and without the guards, in a home of its own with
 gg-stack installed from a copy of the files as they are. An agent that isn't on this machine is
-skipped. Antigravity can't be tested like this: it takes no other model server.
+skipped. Antigravity takes no other model server; hooks/README.md says how it was tried.
 
 Exit 0 = the refusal reached the model for every agent tested. 1 = it didn't. 2 = usage.
 """
