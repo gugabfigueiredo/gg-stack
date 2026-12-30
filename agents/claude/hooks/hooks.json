@@ -1,0 +1,180 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/skills/notice-repetition/agents/claude/session-start-hook.sh\"",
+            "async": true
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/session-digest.sh\""
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/plan-trigger.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/update-approval.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/file-guard.py\""
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/comment-guard.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/gg-stack-guard.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/worktree-guard.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/skill-route-guard.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Grep|Glob|Bash|Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/fresh-guard.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Write|Edit|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/file-guard.py\"",
+            "timeout": 300
+          }
+        ]
+      },
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/plan-gate.sh\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__claude_ai_Linear__get_notifications|mcp__claude_ai_Linear__list_issues|mcp__claude_ai_Slack__slack_search_public_and_private",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/skills/inbox/scripts/inbox.sh\" capture 2>/dev/null || true"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Slack__slack_read_thread|mcp__claude_ai_Slack__slack_read_channel",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/skills/slack/scripts/slack-opener.sh\" --capture 2>/dev/null || true"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__claude_ai_Slack__slack_send_message_draft",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/skills/slack/scripts/draft-check.sh\""
+          }
+        ]
+      },
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/plan-gate.sh\" --approved"
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/file-guard.py\""
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/file-guard.py\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/comment-guard.py\" --stop"
+          },
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/file-guard.py\""
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/file-guard.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

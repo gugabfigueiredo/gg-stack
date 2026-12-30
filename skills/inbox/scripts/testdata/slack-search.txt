@@ -1,0 +1,57 @@
+# Search Results
+
+### Result 1 of 4
+Channel: DM (ID: D1)
+From: Linear (ID: UBOT)  [BOT]
+Time: x
+Message_ts: @T290@.000100
+Permalink: [link](https://acme.slack.com/archives/D1/p1)
+Text: 
+<@UALEX|Alex Doe> commented on <https://linear.app/acme/issue/T-1/resync#comment-1|T-1 Resync request> <@UME|Me> did it run?
+
+---
+
+### Result 2 of 4
+Channel: #errors (ID: C1)
+From: Alex Doe <alex@acme.test> (ID: UALEX) 
+Time: x
+Message_ts: @T100@.000200
+Permalink: [link](https://acme.slack.com/archives/C1/p2?thread_ts=@T900@.000000&cid=C1)
+Text: 
+<@UME|Me> only one stream is affected?
+
+---
+
+### Result 3 of 4
+Channel: #errors (ID: C1)
+From: Me <me@acme.test> (ID: UME) 
+Time: x
+Message_ts: @T50@.000300
+Permalink: [link](https://acme.slack.com/archives/C1/p3?thread_ts=@T900@.000000&cid=C1)
+Text: 
+my own reply
+
+---
+
+### Result 4 of 4
+Channel: DM (ID: D2)
+From: Sam Roe <sam@acme.test> (ID: USAM) 
+Time: x
+Message_ts: @T60@.000400
+Permalink: [link](https://acme.slack.com/archives/D2/p4)
+Text: 
+quick question for you
+
+---
+
+
+### Result 5 of 5
+Channel: #product-questions (ID: C9)
+From: Pat Poe <pat@acme.test> (ID: UPAT) 
+Time: x
+Message_ts: @T70@.000500
+Permalink: [link](https://acme.slack.com/archives/C9/p5)
+Text: 
+does the sync pick up deleted contacts?
+
+---

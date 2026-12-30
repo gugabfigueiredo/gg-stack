@@ -1,0 +1,63 @@
+{
+  "gg-stack": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "sh -c 'exec \"$HOME/.agents/hooks/agy-adapter.py\" SessionStart \"$HOME/.agents/hooks/session-digest.sh\"'"
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "sh -c 'exec \"$HOME/.agents/hooks/agy-adapter.py\" PreInvocation \"$HOME/.agents/hooks/plan-trigger.py\"'"
+      },
+      {
+        "type": "command",
+        "command": "sh -c 'exec \"$HOME/.agents/hooks/agy-adapter.py\" PreInvocation \"$HOME/.agents/hooks/update-approval.py\"'"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'exec \"$HOME/.agents/hooks/agy-adapter.py\" PreToolUse \"$HOME/.agents/hooks/comment-guard.py\"'"
+          },
+          {
+            "type": "command",
+            "command": "sh -c 'exec \"$HOME/.agents/hooks/agy-adapter.py\" PreToolUse \"$HOME/.agents/hooks/gg-stack-guard.py\"'"
+          },
+          {
+            "type": "command",
+            "command": "sh -c 'exec \"$HOME/.agents/hooks/agy-adapter.py\" PreToolUse \"$HOME/.agents/hooks/worktree-guard.py\"'"
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'exec \"$HOME/.agents/hooks/agy-adapter.py\" PreToolUse \"$HOME/.agents/hooks/skill-route-guard.py\"'"
+          }
+        ]
+      },
+      {
+        "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|read_file|run_command|view_file|grep_search|find_by_name|list_dir",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'exec \"$HOME/.agents/hooks/agy-adapter.py\" PreToolUse \"$HOME/.agents/hooks/fresh-guard.py\"'"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "sh -c 'exec \"$HOME/.agents/hooks/agy-adapter.py\" Stop \"$HOME/.agents/hooks/comment-guard.py\" --stop'"
+      }
+    ]
+  }
+}

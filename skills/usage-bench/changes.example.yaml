@@ -1,0 +1,46 @@
+# Config-change timeline for the usage benchmark.
+#
+# Every entry annotates a change that may cause a step in the trended metrics
+# (cold-prefix, token lanes, efficiency), so trend steps stay attributable.
+#
+# An entry that also carries an `era:` key starts a NEW ERA: the report grows a
+# column for it, and every turn from that timestamp onward is stamped with that
+# era name. Entries without `era:` are annotation-only — they show in the
+# timeline but don't split the numbers.
+#
+# Era ids are deliberately NEUTRAL (e0, e1, e2 …), not descriptive. A config
+# change can introduce or remove any property — naming an era after one of them
+# ("lean") goes stale the moment a later change toggles it back, and biases the
+# reading of the column. What the setup actually WAS in each era is declared in
+# its `spec:` block below, and the report renders those as a matrix so you can
+# see exactly which dimension moved between two columns.
+#
+# `spec:` keys are free-form — add a dimension whenever you start varying it.
+# Keys absent from an era render as "—" (not tracked at the time).
+#
+# `open_question:` on an entry records a caveat about that era that the data
+# cannot express — an unverifiable boundary, a known blend, a sample you don't
+# trust yet. The report prints it under "Risks observed in window" for as long
+# as the era is still being reported on, then it ages out on its own. Put such
+# notes HERE, not in the skill or a README: state next to the data goes stale
+# with the data; state in a doc just rots. A top-level `open_questions:` list
+# holds ones that aren't tied to a single era.
+#
+# To record a new setup change:
+#   1. Add an entry with `date:` (+ optional `time:`, default 00:00Z) and `change:`.
+#   2. Add `era: e<N>` + a `spec:` block if it should get its own column.
+#   3. Add `open_question:` if something about it is unresolved.
+#   4. Run `./bench.py refresh` — eras are re-stamped from this file, no re-ingest.
+
+# The period before the first era boundary below.
+baseline_era: e0
+baseline_spec:
+  memory: auto-inject
+
+changes:
+  - date: 2026-01-01
+    time: "12:00:00Z"
+    era: e1
+    change: What was changed, in one line
+    spec:
+      memory: manual

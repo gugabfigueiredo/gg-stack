@@ -1,0 +1,15 @@
+version: "2"
+run:
+  relative-path-mode: wd
+linters:
+  default: none
+  enable:
+    - testifylint
+  settings:
+    testifylint:
+      enable-all: true
+      disable:
+        - require-error
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
