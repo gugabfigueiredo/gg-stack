@@ -16,6 +16,7 @@ cd "$(dirname "$0")/.."
 find="$PWD/scripts/find-pattern.sh"
 MOST=9
 LARGEST=12000
+INSTALLED=/home/somebody/.local/share/gg-stack/current/go
 
 misses=0
 check() {
@@ -47,7 +48,7 @@ for file in guide/*.md; do
   check "$name is shown without its code" '^package ' "$shown"
   code="$(grep -m 1 -E '^/.*\.go$' <<<"$shown")"
   [[ ! -f "${code%.go}_test.go" ]] || check "$name is shown without its test" '^Test yours the same way' "$shown"
-  size="$(wc -m <<<"$shown")"
+  size="$(wc -m <<<"${shown//"$PWD"/"$INSTALLED"}")"
   check "$name takes $size characters, more than $LARGEST" '^yes$' "$([[ "$size" -le "$LARGEST" ]] && echo yes)"
 done
 
