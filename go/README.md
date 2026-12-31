@@ -16,6 +16,7 @@ A trial has worked in one place, or is being tried out. If none of these is your
 
 | Problem | Tags | Pattern |
 |---|---|---|
+| We change our data and must tell another system, and a crash in between leaves one without the other | crash lost-or-twice | [Save the change with what it owes](guide/save-the-change-with-what-it-owes.md) (trial) |
 | Long work forgets how far it got after a crash, or skips a piece it never finished | crash lost-or-twice takes-long | [Save progress after the work](guide/save-progress-after-the-work.md) |
 | A queue that redelivers loses messages that failed, or brings one unreadable message back forever | lost-or-twice refused | [Acknowledge or redeliver](guide/acknowledge-or-redeliver.md) |
 | We stop working whenever the source of our data is down, although old data would do no harm | source-fails out-of-date | [Last known value](guide/last-known-value.md) (trial) |
@@ -65,6 +66,7 @@ Classifying tags map everyday symptoms to patterns for weighted fuzzy search (`s
 
 | Pattern | Classifying tags | Identity |
 |---|---|---|
+| save-the-change-with-what-it-owes | outbox transactional-outbox dual-write event-publishing notify webhook message-lost | side-effect:tell-after-commit |
 | save-progress-after-the-work | checkpoint cursor resume bookmark crash-recovery sync | scope:cursor-loop |
 | acknowledge-or-redeliver | queue ack nack dlq poison-message redelivery consumer | scope:message-queue |
 | last-known-value | cache stale fallback degraded availability outage | freshness:stale-ok |
@@ -78,7 +80,7 @@ Classifying tags map everyday symptoms to patterns for weighted fuzzy search (`s
 | call-within-a-call | nested-call inner-call composition token-refresh error-mapping misleading-error | errors:inner-call |
 | injected-retry | retry backoff transient-error 503 timeout http-client | side-effect:safe-to-repeat |
 | remote-job | async-job polling long-running status-check job-id | side-effect:async-poll |
-| submit-once | idempotency idempotency-key duplicate double-charge 504 timeout outbox lost-answer | side-effect:irreversible |
+| submit-once | idempotency idempotency-key duplicate double-charge 504 timeout lost-answer | side-effect:irreversible |
 | export-in-windows | export time-range date-chunks async-job resume-export | window:async-job |
 | range-in-windows | date-range time-window chunking period api-window | window:sync-query |
 | split-what-is-too-large | 413 payload-too-large response-size bisect subdivide | failure:response-size |
