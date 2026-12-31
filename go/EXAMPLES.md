@@ -8,7 +8,7 @@ What the guide quotes: one example per kind of program, and one package per patt
 | [api](api) | stores and serves bookmarks; the only owner of the database | concept, store, HTTP boundary, published contract, two binaries sharing packages |
 | [worker](worker) | retries page titles that failed when a bookmark was added | a service combining two clients with its own rules, a queue that survives failures, when to acknowledge a message |
 | [cli](cli) | adds, gets, lists and exports bookmarks | subcommands, flags, exit codes, using a contract, writing a file safely |
-| [patterns](patterns) | patterns tied to no technology | saving progress only after the work is safe, living through a source that is down, sharing memory between jobs, setting up and removing only your own, lists in pages and batches that fail in part |
+| [patterns](patterns) | patterns tied to no technology | saving progress only after the work is safe, saving a change together with the message it owes, living through a source that is down, sharing memory between jobs, setting up and removing only your own, lists in pages and batches that fail in part |
 | [httpclient](httpclient) | patterns for clients of HTTP APIs: sessions, limits, failures, retries, remote jobs, time ranges and large answers | one package per pattern, the client of an imaginary API that uses them, and the application that injects its own decisions |
 | [temporal](temporal) | patterns for Temporal workflows: fanning out, stopping, cleaning up, resuming, waiting, running for a long time and keeping schedules up to date | one package per pattern, a small workflow that uses some of them, and tests that replay its recorded histories |
 
@@ -22,6 +22,7 @@ api/internal/sqlstore/             SQLite store with embedded migrations
 worker/internal/titles/            the title refresh
 worker/internal/delivery/          decides whether a message is acknowledged or comes back; a pattern no program here uses yet
 patterns/progress/                 goes on from a saved position, saved only once the work before it is safe
+patterns/owed/                     sends the messages that were saved with a change, until each is settled
 patterns/lastknown/                serves the last known value when a newer one can't be had
 patterns/memorybudget/             lets jobs run only while their memory fits together
 patterns/setup/                    checks before it changes anything, and removes only what it created
