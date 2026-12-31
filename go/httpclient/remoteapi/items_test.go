@@ -36,7 +36,7 @@ func TestClient_Changed(t *testing.T) {
 			name:          "too large - should return ErrTooLarge",
 			response:      response{status: http.StatusBadRequest, body: `{"code":"result_too_large"}`},
 			expectedKind:  ErrTooLarge,
-			expectedError: errors.New("remoteapi: result too large: status 400 result_too_large"),
+			expectedError: errors.New("remoteapi: result too large: rejected: status 400 result_too_large"),
 		},
 	}
 
@@ -78,7 +78,7 @@ func TestClient_SaveItems(t *testing.T) {
 				Accepted: []Item{{ID: "a"}},
 				Rejected: []bulk.Rejection[Item]{{
 					Item:   Item{ID: "b"},
-					Reason: &apierror.Error{Status: 422, Code: "name_missing", Message: "name is required"},
+					Reason: &apierror.Error{Kind: apierror.ErrRejected, Status: 422, Code: "name_missing", Message: "name is required"},
 				}},
 				Unprocessed: []Item{{ID: "c"}},
 			},
@@ -86,7 +86,7 @@ func TestClient_SaveItems(t *testing.T) {
 		{
 			name:          "fewer results than items - should fail instead of guessing which is which",
 			response:      response{body: `{"results":[{"status":200}]}`},
-			expectedError: errors.New("remoteapi: 1 results for 3 items"),
+			expectedError: errors.New("remoteapi: unknown failure: 1 results for 3 items"),
 		},
 		{
 			name:          "whole call refused - should return the refusal",

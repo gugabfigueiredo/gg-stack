@@ -6,28 +6,26 @@
 - **Fits** an API with more than one limit. With a single one, its wait is all you need.
 - **Costs** knowing how this API tells them apart, which is often badly documented.
 
-**Two kinds of failure, each carrying its wait.** The library tells them apart, since that is a fact of the API. Only the first one pauses the pacer; the second goes to the owner of the work, who stops and comes back later.
-[httpclient/remoteapi/client.go:140](../httpclient/remoteapi/client.go#L140)
+**The client gives each its own kind, with the wait the API named.** How to tell them apart is a fact of the API, so its client knows it. A pacer in the client pauses on the first kind only.
+[httpclient/remoteapi/client.go:146](../httpclient/remoteapi/client.go#L146)
 ```go
-case resp.StatusCode != http.StatusTooManyRequests:
-	return nil
-case resp.Header.Get("X-Limit") == "daily":
+case status == http.StatusTooManyRequests && header.Get("X-Limit") == "daily":
 	return apierror.ErrSpent
 }
-return apierror.ErrThrottled
+return apierror.KindOf(status)
 ```
 
 ## What goes wrong
 
 | Failure | Here | Shown by |
 |---|---|---|
-| unknown taken for no | "too many requests" without a mark we know counts as throttled, the kind that passes by itself | `429 with a mark nobody knows` |
-| outage taken for a refusal | an API in trouble is neither: it gets neither kind | `API in trouble` |
+| unknown taken for no | "too many requests" without a mark we know is given `ErrThrottled`, the kind that passes by itself | `too many requests with a mark nobody knows` |
+| outage taken for a refusal | an API in trouble is given `ErrUnavailable` | `API in trouble` |
 
 ## Ask first
 
 | Question | Why it matters |
 |---|---|
-| Which limits are there, and what does each refusal look like? | the wrong kind waits a second all day, or a day for nothing |
-| When does the allowance come back: at a fixed time, in which time zone, or bit by bit? | coming back too early only fails again |
+| Which limits are there, and what does each refusal look like? | the client gives the wrong kind without it |
+| When does the allowance come back: at a fixed time, in which time zone, or bit by bit? | it is the wait the error carries |
 | Who else spends it? | it can be gone although we did little |

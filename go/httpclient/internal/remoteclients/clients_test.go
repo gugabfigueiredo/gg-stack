@@ -15,8 +15,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/gugabfigueiredo/gg-stack/go/httpclient/apierror"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/remoteapi"
+	"github.com/gugabfigueiredo/gg-stack/go/httpclient/remotejob"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/retrypolicy"
+	"github.com/gugabfigueiredo/gg-stack/go/httpclient/timewindow"
 )
 
 func TestClients_ForUser(t *testing.T) {
@@ -82,6 +85,7 @@ func TestClients_ForUser(t *testing.T) {
 				wg.Go(func() {
 					output, err := collect(client.Items(context.Background()))
 					assert.ErrorIs(t, err, tc.expectedError)
+					assert.NotErrorIs(t, err, apierror.ErrNoAnswer)
 					assert.Equal(t, tc.expectedOutput, output)
 				})
 			}
@@ -131,33 +135,49 @@ func TestClients_ForUser_ThrottledTogether(t *testing.T) {
 }
 
 func TestClients_ForUser_Refused(t *testing.T) {
+	remote := &RemoteFake{Access: "a1", Refusal: "access_withdrawn"}
+	srv := httptest.NewServer(remote)
+	defer srv.Close()
+
+	output, err := collect(newClients(storeFor("alice"), srv.URL).ForUser("alice").Items(context.Background()))
+	refusal, _ := errors.AsType[*apierror.Error](err)
+	expected := &apierror.Error{Kind: apierror.ErrForbidden, Status: http.StatusForbidden, Code: "access_withdrawn"}
+	assert.Equal(t, expected, refusal)
+	assert.Empty(t, output)
+	assert.Empty(t, remote.Exchanged)
+}
+
+func TestClients_ForUser_ExchangeFails(t *testing.T) {
 	tt := []struct {
-		name          string
-		refusal       string
-		expectedError error
+		name         string
+		status       int
+		expectedKind error
 	}{
-		{
-			name:          "access withdrawn while the token still works - should return ErrReconnect",
-			refusal:       "access_withdrawn",
-			expectedError: ErrReconnect,
-		},
-		{
-			name:          "any other refusal - should return ErrNotAllowed",
-			refusal:       "missing_scope",
-			expectedError: ErrNotAllowed,
-		},
+		{name: "token endpoint says conflict - should not pass for a taken export", status: 409, expectedKind: apierror.ErrUnknown},
+		{name: "token endpoint not found - should not pass for a missing export", status: 404, expectedKind: apierror.ErrUnknown},
+		{name: "token endpoint forbids - should not pass for a forbidden export", status: 403, expectedKind: apierror.ErrUnknown},
+		{name: "token endpoint in trouble - should be unavailable", status: 503, expectedKind: apierror.ErrUnavailable},
+		{name: "token pair incomplete - should be unknown", status: 200, expectedKind: apierror.ErrUnknown},
 	}
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			remote := &RemoteFake{Access: "a1", Refusal: tc.refusal}
-			srv := httptest.NewServer(remote)
+			var asked []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				asked = append(asked, r.URL.Path)
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, `{}`)
+			}))
 			defer srv.Close()
+			stale := Credentials{AccessToken: "a1", RefreshToken: "r1", ExpiresAt: fixedNow}
+			store := &StoreFake{stored: map[string]Credentials{"alice": stale}}
 
-			output, err := collect(newClients(storeFor("alice"), srv.URL).ForUser("alice").Items(context.Background()))
-			assert.ErrorIs(t, err, tc.expectedError)
-			assert.Empty(t, output)
-			assert.Empty(t, remote.Exchanged)
+			err := newClients(store, srv.URL).ForUser("alice").StartExport(context.Background(), "x", timewindow.Window{})
+			failure, _ := errors.AsType[*apierror.Error](err)
+			require.NotNil(t, failure)
+			assert.Equal(t, tc.expectedKind, failure.Kind)
+			assert.NotErrorIs(t, err, remotejob.ErrExists)
+			assert.Equal(t, []string{"/token"}, asked)
 		})
 	}
 }
@@ -173,7 +193,7 @@ func TestClients_ForUser_Retry(t *testing.T) {
 		{
 			name:          "no policy - should leave the failure to the caller",
 			expectedDown:  1,
-			expectedError: errors.New("remoteapi: status 503"),
+			expectedError: errors.New("remoteapi: unavailable: status 503"),
 		},
 		{
 			name:           "policy for reads - should ride out the failures",

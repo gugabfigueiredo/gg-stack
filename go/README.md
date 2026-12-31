@@ -24,9 +24,8 @@ A trial has worked in one place, or is being tried out. If none of these is your
 | An access token expires while many requests use it, or refreshing it twice locks us out | refused at-once out-of-date | [Session resolver](guide/session-resolver.md) |
 | Every client keeps to the API's rate limit, and together they still go over it | limit at-once | [Shared pacer](guide/shared-pacer.md) |
 | A list comes in pages, and half of it can pass for the whole, or the reading never ends | in-pieces | [Pages as a sequence](guide/pages-as-a-sequence.md) |
-| A caller has to react to why an API refused, and only gets text | refused source-fails | [Failures by kind](guide/failures-by-kind.md) |
+| Every API fails in its own way, and whoever calls it only gets text or a status | refused source-fails | [Failures by kind](guide/failures-by-kind.md) |
 | "Too many requests" can mean slow down or come back tomorrow | limit refused | [Throttled or spent](guide/throttled-or-spent.md) |
-| What a refusal means depends on the application, and the client decides it for all of them | refused | [Injected meaning](guide/injected-meaning.md) (trial) |
 | A failure may pass if repeated, but the client doesn't know whether repeating is safe or wanted | source-fails lost-or-twice | [Injected retry](guide/injected-retry.md) (trial) |
 | Another system answers "started" and has the result minutes or hours later | takes-long | [Remote job](guide/remote-job.md) |
 | The answer to a request that starts expensive work gets lost, and trying again starts it twice | lost-or-twice source-fails crash | [Submit once](guide/submit-once.md) |
@@ -73,9 +72,8 @@ Classifying tags map everyday symptoms to patterns for weighted fuzzy search (`s
 | session-resolver | auth token 401 expiry refresh singleflight login | auth:token-refresh |
 | shared-pacer | rate-limit throttle 429 pacing shared-client concurrency | limit:shared-rate |
 | pages-as-a-sequence | pagination cursor iterator next-page stalled-page list | paging:cursor-seq |
-| failures-by-kind | error-classification sentinel http-status api-error transport | errors:typed-kind |
+| failures-by-kind | error-classification error-mapping sentinel http-status status-code api-error client-errors transport timeout no-answer | errors:typed-kind |
 | throttled-or-spent | 429 retry-after quota rate-limit backoff budget-exhausted | limit:rate-vs-quota |
-| injected-meaning | error-mapping policy status-code app-specific client-errors | errors:injected-policy |
 | injected-retry | retry backoff transient-error 503 timeout http-client | side-effect:safe-to-repeat |
 | remote-job | async-job polling long-running status-check job-id | side-effect:async-poll |
 | submit-once | idempotency idempotency-key duplicate double-charge 504 timeout outbox lost-answer | side-effect:irreversible |

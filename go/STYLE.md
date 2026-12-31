@@ -31,6 +31,7 @@ A pattern is a complete solution for a problem that has been solved. It is writt
 - **A constraint that changes the solution leads to a pattern that specializes this one.** One that changes a value is under "Yours to decide".
 - **A pattern made of others points to them** and holds only what they can't know: their order, what passes between them, and what happens when one fails halfway.
 - **Where a general pattern has "What goes wrong", a pattern that specializes it says how it treats each failure named there**, under the same names. Match a new bug to one of these names first. If it fits, the missing test belongs there; if not, it may be a new failure, and is not yet a new pattern.
+- **A rule steers towards a solution.** It says what to do, and then, if it helps, what that avoids. One that only forbids leaves its reader to invent the way forward: it is a bad rule, and is changed until it shows one.
 - **What a new constraint breaks gets a specialization; what was wrong is changed for everyone.**
 
 ## When gg-stack has no answer
@@ -160,11 +161,12 @@ if resp.StatusCode/100 != 2 {
 }
 ```
 
-**Except where credentials travel: there the error carries the status alone.** A token endpoint can echo what it was sent, and errors end up in logs.
-[httpclient/remoteapi/client.go:104](httpclient/remoteapi/client.go#L104)
+**Except where credentials travel: there the error leaves the API's words out.** A token endpoint can echo what it was sent, and errors end up in logs.
+[httpclient/remoteapi/client.go:98](httpclient/remoteapi/client.go#L98)
 ```go
 // WHY: token endpoints can echo the credentials they were sent, and errors end up in logs.
-return Token{}, fmt.Errorf("remoteapi: exchange token: status %d", resp.StatusCode)
+refusal.Code, refusal.Message = "", ""
+return Token{}, fmt.Errorf("remoteapi: exchange token: %w", refusal)
 ```
 
 ## Handling failure
@@ -230,7 +232,7 @@ if hint, ok := errors.AsType[retryHint](cause); ok {
 return min(delay, r.opts.MaxRetry)
 ```
 
-**Cancellation isn't an item's failure.** Check `ctx.Err()` before blaming the item, or a shutdown marks healthy work as failed.
+**Check `ctx.Err()` before blaming the item.** Otherwise a shutdown marks healthy work as failed.
 [worker/internal/titles/titles.go:70](worker/internal/titles/titles.go#L70)
 ```go
 if ctx.Err() != nil {
@@ -335,7 +337,7 @@ assert.Equal(t, 10500*time.Millisecond, time.Since(start))
 ```
 
 - **One calculation:** pass `now` in.
-[httpclient/apierror/apierror.go:67](httpclient/apierror/apierror.go#L67)
+[httpclient/apierror/read.go:31](httpclient/apierror/read.go#L31)
 ```go
 func RetryAfter(h http.Header, now time.Time) time.Duration {
 ```
@@ -532,7 +534,7 @@ A pattern earns a place when the problem is really hard and the solution makes i
 httpclient/sessionresolver/   not tokenexpiry
 ```
 
-**What never changes is shared code; what depends on the problem is injected.** Joining requests, replaying one and pacing them are the same everywhere. How to get a session, whether to repeat a request and what a refusal means aren't.
+**What never changes is shared code; what depends on the problem is injected.** Joining requests, replaying one and pacing them are the same everywhere. How to get a session and whether to repeat a request aren't.
 [httpclient/sessionresolver/transport.go:25](httpclient/sessionresolver/transport.go#L25)
 ```go
 type Resolver interface {
@@ -542,26 +544,22 @@ type Resolver interface {
 
 **Put a fact where everyone who needs it can reach it.** What's true of the API goes in its library; what's true of our system goes in the application. The pattern knows neither. When an integration departs from the pattern, the difference must trace back to one of the two. A quirk with a single caller may stay in the application until a second one needs it.
 ```
-httpclient/remoteapi/              which responses refuse a session or ask to slow down; 10 requests a second
-httpclient/internal/remoteclients/ where tokens are kept; how many of our processes share the limit; what a refusal means to us
+httpclient/remoteapi/              what kind each failure is; which responses refuse a session or ask to slow down; 10 requests a second
+httpclient/internal/remoteclients/ where tokens are kept; how many of our processes share the limit; whether a request is repeated
 ```
 
 ## HTTP clients
 
 [httpclient](httpclient) has one package per pattern. [remoteapi](httpclient/remoteapi) is the client of an imaginary API that uses them, and [remoteclients](httpclient/internal/remoteclients) the application that injects its own decisions:
 
-[httpclient/internal/remoteclients/clients.go:64](httpclient/internal/remoteclients/clients.go#L64)
+[httpclient/internal/remoteclients/clients.go:56](httpclient/internal/remoteclients/clients.go#L56)
 ```go
 session := sessionresolver.NewTransport(
 	retrypolicy.NewTransport(c.paced, c.opts.Retry),
 	sessionresolver.Share(user, resolveTimeout),
 	sessionresolver.Options{Refused: remoteapi.Refused},
 )
-return remoteapi.NewClient(remoteapi.Options{
-	BaseURL:   c.opts.BaseURL,
-	Transport: session,
-	Classify:  meaningForUs,
-})
+return remoteapi.NewClient(remoteapi.Options{BaseURL: c.opts.BaseURL, Transport: session})
 ```
 
 The order matters. The pacer is innermost, so every try waits its turn; the session is outermost, so a refused token is replaced rather than retried.

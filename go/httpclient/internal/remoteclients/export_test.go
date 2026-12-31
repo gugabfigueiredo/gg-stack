@@ -68,14 +68,14 @@ func TestExport(t *testing.T) {
 			api:             &ExportsFake{Unreadable: "copy-20261031T000000Z-20261110T000000Z-1"},
 			expectedOutput:  []remoteapi.Item{{ID: "copy-20261001T000000Z-20261031T000000Z-1"}},
 			expectedStarted: []string{"2026-10-01/2026-10-31", "2026-10-31/2026-11-10"},
-			expectedError:   errors.New("items of export copy-20261031T000000Z-20261110T000000Z-1: remoteapi: status 502"),
+			expectedError:   errors.New("items of export copy-20261031T000000Z-20261110T000000Z-1: remoteapi: unavailable: status 502"),
 		},
 		{
 			name:            "export can't be started - should return the reason",
 			to:              from.AddDate(0, 0, 1),
 			api:             &ExportsFake{Closed: true},
 			expectedStarted: []string{"2026-10-01/2026-10-02"},
-			expectedError:   errors.New("export from 2026-10-01: submit job copy-20261001T000000Z-20261002T000000Z-1: remoteapi: status 503"),
+			expectedError:   errors.New("export from 2026-10-01: submit job copy-20261001T000000Z-20261002T000000Z-1: remoteapi: unavailable: status 503"),
 		},
 	}
 

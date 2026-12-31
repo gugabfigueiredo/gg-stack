@@ -31,7 +31,7 @@ func TestExport_InUse(t *testing.T) {
 		return nil
 	}
 
-	assert.EqualError(t, copyChanges(), "items of export copy-20261031T000000Z-20261110T000000Z-1: remoteapi: status 502")
+	assert.EqualError(t, copyChanges(), "items of export copy-20261031T000000Z-20261110T000000Z-1: remoteapi: unavailable: status 502")
 	assert.Len(t, saved, 1)
 
 	api.Unreadable = ""

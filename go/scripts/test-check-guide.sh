@@ -49,12 +49,12 @@ refuses "the whole table left out" 'say what it does about "outage taken for a r
   throttled-or-spent.md '/^## What goes wrong/,/^## Ask first/{/^## Ask first/!d;}'
 refuses "a new failure in the general pattern" 'throttled-or-spent.md specializes failures-by-kind.md and doesn'"'"'t say what it does about "wait ignored"' \
   failures-by-kind.md 's/^| unknown taken for no.*/&\
-| wait ignored | rule | `nobody classifies` |/'
+| wait ignored | rule | `API in trouble` |/'
 refuses "a test that doesn't exist" 'submit-once.md: no test "answer found"' \
   submit-once.md 's/`TestStarter_Start_AnswerLost`/`answer found`/'
 refuses "no test" 'another form: | id collision' submit-once.md '/^| id collision/s/`.*`/-/'
 refuses "can't happen without a reason" "another form: | id collision" submit-once.md "s/^| id collision.*/| id collision | Can't happen | - |/"
-refuses "a helper as a test" 'no test "serve"' failures-by-kind.md 's/`nobody classifies`/`serve`/'
+refuses "a helper as a test" 'no test "serve"' failures-by-kind.md 's/`API in trouble`/`serve`/'
 refuses "a name two tests have" '2 tests are called "any other status"' throttled-or-spent.md 's/`API in trouble`/`any other status`/'
 refuses "a heading with a space behind it" 'write the heading as' save-progress-after-the-work.md 's/^## What goes wrong$/& /'
 refuses "a heading in other letters" 'write the heading as' submit-once.md 's/^## What goes wrong$/## What Goes Wrong/'

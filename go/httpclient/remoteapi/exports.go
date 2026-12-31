@@ -21,8 +21,8 @@ const MaxExportRange = 30 * 24 * time.Hour
 // It returns remotejob.ErrExists for an id the API knows, whatever became of that export.
 func (c *Client) StartExport(ctx context.Context, id string, w timewindow.Window) error {
 	err := c.call(ctx, http.MethodPut, exportPath(id), map[string]time.Time{"from": w.From, "to": w.To}, &struct{}{})
-	if refusal, ok := errors.AsType[*apierror.Error](err); ok && refusal.Status == http.StatusConflict {
-		return fmt.Errorf("remoteapi: export %s: %w", id, remotejob.ErrExists)
+	if refusal, ok := errors.AsType[*apierror.Error](err); ok && refusal.Kind == apierror.ErrRejected && refusal.Status == http.StatusConflict {
+		return fmt.Errorf("remoteapi: export %s: %w: %w", id, remotejob.ErrExists, refusal)
 	}
 	return err
 }
@@ -44,7 +44,7 @@ func (c *Client) ExportStatus(ctx context.Context, id string) (remotejob.Status,
 	case "failed", "expired":
 		return remotejob.Status{State: remotejob.Failed, Reason: export.Reason}, nil
 	}
-	return remotejob.Status{}, fmt.Errorf("remoteapi: unknown export state %q", export.State)
+	return remotejob.Status{}, unexpected(0, fmt.Errorf("export state %q", export.State))
 }
 
 // ExportItems yields what a finished export holds. An error is always the last value.

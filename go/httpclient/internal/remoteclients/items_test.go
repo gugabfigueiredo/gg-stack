@@ -39,7 +39,7 @@ func TestChanged(t *testing.T) {
 			api:           &ChangesFake{Limit: 1, At: []time.Time{from, from}},
 			expectedAsked: []string{"00:00/00:08", "00:00/00:04", "00:00/00:02", "00:00/00:01"},
 			expectedError: errors.New("{2026-12-01 00:00:00 +0000 UTC 2026-12-01 00:00:01 +0000 UTC} can't be split any further: " +
-				"remoteapi: result too large: status 400 result_too_large"),
+				"remoteapi: result too large: rejected: status 400 result_too_large"),
 		},
 	}
 
@@ -89,7 +89,7 @@ func TestSave(t *testing.T) {
 		Accepted: append([]remoteapi.Item{items[0]}, items[2:]...),
 		Rejected: []bulk.Rejection[remoteapi.Item]{{
 			Item:   items[1],
-			Reason: &apierror.Error{Status: http.StatusUnprocessableEntity, Code: "name_missing"},
+			Reason: &apierror.Error{Kind: apierror.ErrRejected, Status: http.StatusUnprocessableEntity, Code: "name_missing"},
 		}},
 	}, output)
 	assert.Equal(t, []int{remoteapi.MaxSave, 1}, batches)

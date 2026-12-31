@@ -25,13 +25,13 @@ if _, ok := savedTickets[film]; !ok {
 }
 ```
 
-**A state nobody has seen before is an error,** not a reason to keep waiting.
+**A state nobody has seen before ends the wait with an error.**
 [httpclient/remoteapi/exports.go:44](../httpclient/remoteapi/exports.go#L44)
 ```go
 case "failed", "expired":
 	return remotejob.Status{State: remotejob.Failed, Reason: export.Reason}, nil
 }
-return remotejob.Status{}, fmt.Errorf("remoteapi: unknown export state %q", export.State)
+return remotejob.Status{}, unexpected(0, fmt.Errorf("export state %q", export.State))
 ```
 
 ## Ask first

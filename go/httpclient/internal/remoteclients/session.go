@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/gugabfigueiredo/gg-stack/go/httpclient/apierror"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/remoteapi"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/sessionresolver"
 )
 
 const expiryWindow = 5 * time.Minute
 
-var errNoTokens = errors.New("API returned an incomplete token pair")
+var errNoTokens = &apierror.Error{
+	Kind: apierror.ErrUnknown, Cause: errors.New("API returned an incomplete token pair"),
+}
 
 type Credentials struct {
 	AccessToken  string

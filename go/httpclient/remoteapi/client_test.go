@@ -16,6 +16,7 @@ import (
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/apierror"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/remotejob"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/timewindow"
+	"github.com/gugabfigueiredo/gg-stack/go/patterns/pages"
 )
 
 func TestClient_Exchange(t *testing.T) {
@@ -36,35 +37,35 @@ func TestClient_Exchange(t *testing.T) {
 			name:          "grant refused - should return ErrGrantRefused",
 			status:        http.StatusBadRequest,
 			body:          `{"code":"invalid_grant","message":"unknown token r1"}`,
-			expectedError: ErrGrantRefused,
+			expectedError: errors.New("remoteapi: exchange token: refresh token refused: unauthorized: status 400"),
 		},
 		{
 			name:          "refused for another reason - should not say the grant was refused",
 			status:        http.StatusBadRequest,
 			body:          `{"code":"malformed_request","message":"bad body"}`,
-			expectedError: errors.New("remoteapi: exchange token: status 400"),
+			expectedError: errors.New("remoteapi: exchange token: unknown failure: status 400"),
 		},
 		{
 			name:          "too many exchanges - should not say the grant was refused",
 			status:        http.StatusTooManyRequests,
-			expectedError: errors.New("remoteapi: exchange token: status 429"),
+			expectedError: errors.New("remoteapi: exchange token: throttled: status 429"),
 		},
 		{
 			name:          "token endpoint down - should not say the grant was refused",
 			status:        http.StatusServiceUnavailable,
-			expectedError: errors.New("remoteapi: exchange token: status 503"),
+			expectedError: errors.New("remoteapi: exchange token: unavailable: status 503"),
 		},
 		{
 			name:          "server echoes the credentials - should leave them out of the error",
 			status:        http.StatusInternalServerError,
-			body:          `cannot process {"refreshToken":"r1"}`,
-			expectedError: errors.New("remoteapi: exchange token: status 500"),
+			body:          `{"code":"r1","message":"cannot process r1"}`,
+			expectedError: errors.New("remoteapi: exchange token: unavailable: status 500"),
 		},
 		{
 			name:          "answer isn't the expected shape - should return the error and no half pair",
 			status:        http.StatusOK,
 			body:          `{"accessToken":"a2","refreshToken":2}`,
-			expectedError: errors.New("remoteapi: decode response: json: cannot unmarshal number into Go struct field Token.refreshToken of type string"),
+			expectedError: errors.New("remoteapi: unknown failure: status 200: decode response: json: cannot unmarshal number into Go struct field Token.refreshToken of type string"),
 		},
 	}
 
@@ -106,14 +107,14 @@ func TestClient_Items(t *testing.T) {
 				"/items?cursor=b": {status: http.StatusBadGateway, body: "upstream down\n"},
 			},
 			expectedOutput: []Item{{ID: "1", Name: "first"}},
-			expectedError:  errors.New("remoteapi: status 502: upstream down"),
+			expectedError:  errors.New("remoteapi: unavailable: status 502: upstream down"),
 		},
 		{
 			name: "redirected - should refuse to follow",
 			responses: map[string]response{
 				"/items?cursor=": {status: http.StatusFound, header: map[string]string{"Location": "http://elsewhere.test"}},
 			},
-			expectedError: errors.New("remoteapi: status 302"),
+			expectedError: errors.New("remoteapi: unknown failure: status 302"),
 		},
 	}
 
@@ -134,34 +135,59 @@ func TestClient_Items(t *testing.T) {
 }
 
 func TestClient_Items_Refused(t *testing.T) {
-	errOurs := errors.New("ours to fix")
-
 	tt := []struct {
 		name          string
 		response      response
-		classify      func(*apierror.Error) error
 		expectedError *apierror.Error
 	}{
 		{
-			name:          "nobody classifies - should return what the API said",
-			response:      response{status: http.StatusForbidden, body: `{"code":"missing_scope","message":"needs read"}`},
-			expectedError: &apierror.Error{Status: http.StatusForbidden, Code: "missing_scope", Message: "needs read"},
+			name:          "session refused - should be unauthorized",
+			response:      response{status: http.StatusUnauthorized},
+			expectedError: &apierror.Error{Kind: apierror.ErrUnauthorized, Status: http.StatusUnauthorized},
 		},
 		{
-			name:          "application classifies it - should carry its meaning next to what the API said",
-			response:      response{status: http.StatusForbidden, body: `{"code":"missing_scope","message":"needs read"}`},
-			classify:      func(*apierror.Error) error { return errOurs },
-			expectedError: &apierror.Error{Status: http.StatusForbidden, Code: "missing_scope", Message: "needs read", Kind: errOurs},
+			name:          "session refused in this API's own way - should be unauthorized, not forbidden",
+			response:      response{status: http.StatusForbidden, header: map[string]string{"X-Auth-Error": "token_expired"}},
+			expectedError: &apierror.Error{Kind: apierror.ErrUnauthorized, Status: http.StatusForbidden},
 		},
 		{
-			name:          "API in trouble - should get no kind",
-			response:      response{status: http.StatusServiceUnavailable, body: "try later"},
-			expectedError: &apierror.Error{Status: http.StatusServiceUnavailable, Message: "try later"},
+			name:     "not allowed - should be forbidden, in the API's own words",
+			response: response{status: http.StatusForbidden, body: `{"code":"missing_scope","message":"needs read"}`},
+			expectedError: &apierror.Error{
+				Kind: apierror.ErrForbidden, Status: http.StatusForbidden, Code: "missing_scope", Message: "needs read",
+			},
+		},
+		{
+			name:          "code more exact than its status - should be of the kind the code says",
+			response:      response{status: http.StatusBadRequest, body: `{"code":"result_too_large"}`},
+			expectedError: &apierror.Error{Kind: ErrTooLarge, Status: http.StatusBadRequest, Code: "result_too_large"},
+		},
+		{
+			name:          "code nobody knows - should be of the kind its status has",
+			response:      response{status: http.StatusBadRequest, body: `{"code":"moon_phase"}`},
+			expectedError: &apierror.Error{Kind: apierror.ErrRejected, Status: http.StatusBadRequest, Code: "moon_phase"},
+		},
+		{
+			name:          "redirected instead of answered - should be unknown",
+			response:      response{status: http.StatusFound, body: "over there"},
+			expectedError: &apierror.Error{Kind: apierror.ErrUnknown, Status: http.StatusFound, Message: "over there"},
+		},
+		{
+			name:     "API in trouble - should be unavailable with the wait",
+			response: response{status: http.StatusServiceUnavailable, header: map[string]string{"Retry-After": "5"}, body: "try later"},
+			expectedError: &apierror.Error{
+				Kind: apierror.ErrUnavailable, Status: http.StatusServiceUnavailable, Message: "try later", Wait: 5 * time.Second,
+			},
 		},
 		{
 			name:          "too many requests at once - should be throttled with the wait",
 			response:      response{status: http.StatusTooManyRequests, header: map[string]string{"Retry-After": "2"}},
-			expectedError: &apierror.Error{Status: http.StatusTooManyRequests, Wait: 2 * time.Second, Kind: apierror.ErrThrottled},
+			expectedError: &apierror.Error{Kind: apierror.ErrThrottled, Status: http.StatusTooManyRequests, Wait: 2 * time.Second},
+		},
+		{
+			name:          "too many requests with a mark nobody knows - should be throttled",
+			response:      response{status: http.StatusTooManyRequests, header: map[string]string{"X-Limit": "weekly"}},
+			expectedError: &apierror.Error{Kind: apierror.ErrThrottled, Status: http.StatusTooManyRequests},
 		},
 		{
 			name: "day's requests used up - should be spent with the wait",
@@ -169,8 +195,7 @@ func TestClient_Items_Refused(t *testing.T) {
 				status: http.StatusTooManyRequests,
 				header: map[string]string{"X-Limit": "daily", "Retry-After": "3600"},
 			},
-			classify:      func(*apierror.Error) error { return nil },
-			expectedError: &apierror.Error{Status: http.StatusTooManyRequests, Wait: time.Hour, Kind: apierror.ErrSpent},
+			expectedError: &apierror.Error{Kind: apierror.ErrSpent, Status: http.StatusTooManyRequests, Wait: time.Hour},
 		},
 	}
 
@@ -179,7 +204,7 @@ func TestClient_Items_Refused(t *testing.T) {
 			srv := httptest.NewServer(serve(map[string]response{"/items?cursor=": tc.response}))
 			defer srv.Close()
 
-			output, err := collect(NewClient(Options{BaseURL: srv.URL, Classify: tc.classify}).Items(context.Background()))
+			output, err := collect(NewClient(Options{BaseURL: srv.URL}).Items(context.Background()))
 			refusal, _ := errors.AsType[*apierror.Error](err)
 			assert.Equal(t, tc.expectedError, refusal)
 			assert.Empty(t, output)
@@ -189,17 +214,24 @@ func TestClient_Items_Refused(t *testing.T) {
 
 func TestClient_NoAnswer(t *testing.T) {
 	down := httptest.NewServer(http.NotFoundHandler())
-	down.Close()
 	malformed := httptest.NewServer(serve(map[string]response{"/items?cursor=": {body: `{"items":[{"id":1}]}`}}))
 	defer malformed.Close()
 	cutShort := httptest.NewServer(serve(map[string]response{"/items?cursor=": {body: `{"items":[{"id":"1"}`}}))
 	defer cutShort.Close()
+	brokenOff := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		fmt.Fprint(w, `{"items":[`)
+	}))
+	defer brokenOff.Close()
 	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
 	defer silent.Close()
+	// WHY: closed last, or the next server may be given its port and answer.
+	down.Close()
 
 	tt := []struct {
 		name          string
 		baseURL       string
+		expectedKind  error
 		expectedError string
 	}{
 		{
@@ -208,30 +240,44 @@ func TestClient_NoAnswer(t *testing.T) {
 			expectedError: "remoteapi: build request: ",
 		},
 		{
-			name:          "API down - should return the error",
+			name:          "API down - should be no answer",
 			baseURL:       down.URL,
+			expectedKind:  apierror.ErrNoAnswer,
 			expectedError: "remoteapi: send request: ",
 		},
 		{
-			name:          "API never answers - should give up after the timeout",
+			name:          "API never answers - should be no answer after the timeout",
 			baseURL:       silent.URL,
+			expectedKind:  apierror.ErrNoAnswer,
 			expectedError: "Client.Timeout exceeded",
 		},
 		{
-			name:          "answer of another shape - should return the error",
+			name:          "answer of another shape - should be unknown",
 			baseURL:       malformed.URL,
-			expectedError: "remoteapi: decode response: json: cannot unmarshal number",
+			expectedKind:  apierror.ErrUnknown,
+			expectedError: "unknown failure: status 200: decode response: json: cannot unmarshal number",
 		},
 		{
-			name:          "answer cut short - should return the error and none of its items",
+			name:          "answer cut short - should be unknown, without its items",
 			baseURL:       cutShort.URL,
-			expectedError: "remoteapi: decode response: unexpected EOF",
+			expectedKind:  apierror.ErrUnknown,
+			expectedError: "decode response: unexpected end of JSON input",
+		},
+		{
+			name:          "connection breaks during the answer - should be no answer",
+			baseURL:       brokenOff.URL,
+			expectedKind:  apierror.ErrNoAnswer,
+			expectedError: "read response: no answer: unexpected EOF",
 		},
 	}
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			output, err := collect(NewClient(Options{BaseURL: tc.baseURL, Timeout: 100 * time.Millisecond}).Items(context.Background()))
+			refusal, _ := errors.AsType[*apierror.Error](err)
+			if tc.expectedKind != nil {
+				assert.ErrorIs(t, refusal, tc.expectedKind)
+			}
 			assert.ErrorContains(t, err, tc.expectedError)
 			assert.Empty(t, output)
 		})
@@ -243,6 +289,7 @@ func TestClient_Exchange_NoAnswer(t *testing.T) {
 	down.Close()
 	output, err := NewClient(Options{BaseURL: down.URL}).Exchange(context.Background(), "r1")
 	assert.ErrorContains(t, err, "remoteapi: send request: ")
+	assert.ErrorIs(t, err, apierror.ErrNoAnswer)
 	assert.NotErrorIs(t, err, ErrGrantRefused)
 	assert.Empty(t, output)
 }
@@ -263,6 +310,18 @@ func TestClient_ExportItems(t *testing.T) {
 	output, err := collect(NewClient(Options{BaseURL: srv.URL}).ExportItems(context.Background(), "a/b"))
 	assert.NoError(t, err)
 	assert.Equal(t, []Item{{ID: "1"}, {ID: "2"}}, output)
+}
+
+func TestClient_Items_Stalled(t *testing.T) {
+	srv := httptest.NewServer(serve(map[string]response{
+		"/items?cursor=":  {body: `{"items":[{"id":"1"}],"next":"a"}`},
+		"/items?cursor=a": {body: `{"items":[{"id":"2"}],"next":"a"}`},
+	}))
+	defer srv.Close()
+
+	_, err := collect(NewClient(Options{BaseURL: srv.URL}).Items(context.Background()))
+	assert.ErrorIs(t, err, apierror.ErrUnknown)
+	assert.ErrorIs(t, err, pages.ErrStalled)
 }
 
 func TestNewClient_Defaults(t *testing.T) {
@@ -287,12 +346,12 @@ func TestClient_StartExport(t *testing.T) {
 		{
 			name:          "id the API knows - should return ErrExists",
 			status:        http.StatusConflict,
-			expectedError: fmt.Errorf("remoteapi: export a/b: %w", remotejob.ErrExists),
+			expectedError: fmt.Errorf("remoteapi: export a/b: %w: rejected: status 409: {}", remotejob.ErrExists),
 		},
 		{
 			name:          "any other refusal - should return what the API said",
 			status:        http.StatusServiceUnavailable,
-			expectedError: errors.New("remoteapi: status 503: {}"),
+			expectedError: errors.New("remoteapi: unavailable: status 503: {}"),
 		},
 	}
 
@@ -345,7 +404,7 @@ func TestClient_ExportStatus(t *testing.T) {
 		{
 			name:          "check refused - should return the refusal, not a failed export",
 			status:        http.StatusServiceUnavailable,
-			expectedError: errors.New("remoteapi: status 503"),
+			expectedError: errors.New("remoteapi: unavailable: status 503"),
 		},
 		{
 			name:           "ready - should be done",
@@ -360,7 +419,7 @@ func TestClient_ExportStatus(t *testing.T) {
 		{
 			name:          "state never seen before - should return an error instead of waiting on it",
 			body:          `{"state":"paused"}`,
-			expectedError: errors.New(`remoteapi: unknown export state "paused"`),
+			expectedError: errors.New(`remoteapi: unknown failure: export state "paused"`),
 		},
 	}
 

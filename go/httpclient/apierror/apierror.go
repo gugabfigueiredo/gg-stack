@@ -1,76 +1,89 @@
 package apierror
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
 
-const (
-	maxBody    = 64 << 10
-	maxMessage = 512
+// The standard kinds. An API's client may define a narrower one by wrapping the kind it belongs to.
+var (
+	ErrThrottled    = errors.New("throttled")
+	ErrSpent        = errors.New("allowance spent")
+	ErrUnauthorized = errors.New("unauthorized")
+	ErrForbidden    = errors.New("forbidden")
+	ErrNotFound     = errors.New("not found")
+	ErrRejected     = errors.New("rejected")
+	ErrUnavailable  = errors.New("unavailable")
+	ErrNoAnswer     = errors.New("no answer")
+	ErrUnknown      = errors.New("unknown failure")
 )
 
-// ErrThrottled means too many requests at once: the same request works after a short wait.
-var ErrThrottled = errors.New("throttled")
+// KindOf places a status by what it means at every API. A client asks it last,
+// after the codes and headers in which its own API is more exact.
+func KindOf(status int) error {
+	switch {
+	case status == http.StatusUnauthorized:
+		return ErrUnauthorized
+	case status == http.StatusForbidden:
+		return ErrForbidden
+	case status == http.StatusNotFound, status == http.StatusGone:
+		return ErrNotFound
+	case status == http.StatusTooManyRequests:
+		return ErrThrottled
+	case status == http.StatusRequestTimeout, status/100 == 5:
+		return ErrUnavailable
+	case status/100 == 4:
+		return ErrRejected
+	}
+	return ErrUnknown
+}
 
-// ErrSpent means the allowance is used up: nothing works until it renews.
-var ErrSpent = errors.New("allowance spent")
-
-// Error is what an API said when it turned a request down, in its own terms.
-// Kind is what that means to whoever reads it, nil when nobody gave it a meaning.
+// Error is a call that failed: its kind, and what the API said in its own terms.
+// Status is zero when it says nothing about the failure; Cause is the error behind it, if there is one.
 type Error struct {
+	Kind    error
 	Status  int
 	Code    string
 	Message string
 	Wait    time.Duration
-	Kind    error
+	Cause   error
 }
 
 func (e *Error) Error() string {
-	var text strings.Builder
+	var parts []string
 	if e.Kind != nil {
-		fmt.Fprintf(&text, "%s: ", e.Kind)
+		parts = append(parts, e.Kind.Error())
 	}
-	fmt.Fprintf(&text, "status %d", e.Status)
-	if e.Code != "" {
-		fmt.Fprintf(&text, " %s", e.Code)
+	if e.Status != 0 {
+		parts = append(parts, strings.TrimSpace(fmt.Sprintf("status %d %s", e.Status, e.Code)))
 	}
 	if e.Message != "" {
-		fmt.Fprintf(&text, ": %s", e.Message)
+		parts = append(parts, e.Message)
 	}
-	return text.String()
+	if e.Cause != nil {
+		parts = append(parts, e.Cause.Error())
+	}
+	return strings.Join(parts, ": ")
 }
 
-func (e *Error) Unwrap() error { return e.Kind }
-
-// Parse finds the API's own code and message in the body of a refusal.
-type Parse func(body []byte) (code, message string)
-
-// Read turns a refusal into an Error. A body that parse can't read is kept as the message:
-// a proxy in front of the API answers in its own format.
-func Read(resp *http.Response, parse Parse, now time.Time) *Error {
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxBody))
-	code, message := parse(body)
-	if code == "" && message == "" {
-		message = string(bytes.TrimSpace(body[:min(len(body), maxMessage)]))
+func (e *Error) Unwrap() []error {
+	var chain []error
+	for _, err := range []error{e.Kind, e.Cause} {
+		if err != nil {
+			chain = append(chain, err)
+		}
 	}
-	return &Error{Status: resp.StatusCode, Code: code, Message: message, Wait: RetryAfter(resp.Header, now)}
+	return chain
 }
 
-// RetryAfter reads the wait an API asked for, in seconds or as a date; zero when it named none.
-func RetryAfter(h http.Header, now time.Time) time.Duration {
-	raw := h.Get("Retry-After")
-	if seconds, err := strconv.ParseInt(raw, 10, 32); err == nil {
-		return max(0, time.Duration(seconds)*time.Second)
+// NoAnswer is the Error for a request that got no answer. It may have arrived all the same;
+// its cause says so when it never left. A cause that is an Error already keeps its own kind.
+func NoAnswer(cause error) error {
+	if _, ok := errors.AsType[*Error](cause); ok {
+		return cause
 	}
-	if at, err := http.ParseTime(raw); err == nil {
-		return max(0, at.Sub(now))
-	}
-	return 0
+	return &Error{Kind: ErrNoAnswer, Cause: cause}
 }

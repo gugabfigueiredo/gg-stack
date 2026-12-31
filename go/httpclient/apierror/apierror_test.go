@@ -1,75 +1,62 @@
 package apierror
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
-	"io"
-	"net/http"
-	"strings"
+	"fmt"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 )
 
-func TestRead(t *testing.T) {
+func TestKindOf(t *testing.T) {
 	tt := []struct {
 		name           string
-		header         http.Header
-		body           string
-		expectedOutput *Error
+		statuses       []int
+		expectedOutput error
 	}{
-		{
-			name:           "body in the API's format - should return its code and message",
-			body:           `{"code":"missing_scope","message":"items need read"}`,
-			expectedOutput: &Error{Status: 418, Code: "missing_scope", Message: "items need read"},
-		},
-		{
-			name:           "body from something in between - should keep it as the message",
-			body:           "<h1>Bad gateway</h1>\n",
-			expectedOutput: &Error{Status: 418, Message: "<h1>Bad gateway</h1>"},
-		},
-		{
-			name:           "long unreadable body - should cut it",
-			body:           strings.Repeat("x", 2*maxMessage),
-			expectedOutput: &Error{Status: 418, Message: strings.Repeat("x", maxMessage)},
-		},
-		{
-			name:           "empty body - should still return the status",
-			expectedOutput: &Error{Status: 418},
-		},
-		{
-			name:           "wait named - should carry it",
-			header:         http.Header{"Retry-After": {"30"}},
-			expectedOutput: &Error{Status: 418, Wait: 30 * time.Second},
-		},
+		{name: "login refused - should be unauthorized", statuses: []int{401}, expectedOutput: ErrUnauthorized},
+		{name: "not allowed - should be forbidden", statuses: []int{403}, expectedOutput: ErrForbidden},
+		{name: "missing or gone - should be not found", statuses: []int{404, 410}, expectedOutput: ErrNotFound},
+		{name: "too many requests - should be throttled", statuses: []int{429}, expectedOutput: ErrThrottled},
+		{name: "any other 4xx - should be rejected", statuses: []int{400, 409, 413, 422, 499}, expectedOutput: ErrRejected},
+		{name: "server in trouble - should be unavailable", statuses: []int{408, 500, 502, 503, 504, 599}, expectedOutput: ErrUnavailable},
+		{name: "status that says nothing about a failure - should be unknown", statuses: []int{0, 200, 302, 600}, expectedOutput: ErrUnknown},
 	}
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			resp := &http.Response{StatusCode: 418, Header: tc.header, Body: io.NopCloser(strings.NewReader(tc.body))}
-			assert.Equal(t, tc.expectedOutput, Read(resp, parseJSON, fixedNow))
+			for _, status := range tc.statuses {
+				assert.Equal(t, tc.expectedOutput, KindOf(status), status)
+			}
 		})
 	}
 }
 
-func TestRetryAfter(t *testing.T) {
+func TestNoAnswer(t *testing.T) {
+	errReset := errors.New("connection reset")
+	answered := fmt.Errorf("refresh: %w", &Error{Kind: ErrUnauthorized, Status: 401})
+
 	tt := []struct {
 		name           string
-		raw            string
-		expectedOutput time.Duration
+		cause          error
+		expectedOutput error
 	}{
-		{name: "seconds - should return them", raw: "30", expectedOutput: 30 * time.Second},
-		{name: "date ahead - should return the time left", raw: "Mon, 21 Dec 2026 09:01:00 GMT", expectedOutput: time.Minute},
-		{name: "date gone by - should return no wait", raw: "Mon, 21 Dec 2026 08:00:00 GMT"},
-		{name: "negative seconds - should return no wait", raw: "-5"},
-		{name: "neither - should return no wait", raw: "soon"},
-		{name: "header missing - should return no wait"},
+		{
+			name:           "connection broke - should be no answer with its cause",
+			cause:          errReset,
+			expectedOutput: &Error{Kind: ErrNoAnswer, Cause: errReset},
+		},
+		{
+			name:           "a call on the way was refused - should keep the kind of that refusal",
+			cause:          answered,
+			expectedOutput: answered,
+		},
 	}
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expectedOutput, RetryAfter(http.Header{"Retry-After": {tc.raw}}, fixedNow))
+			assert.Equal(t, tc.expectedOutput, NoAnswer(tc.cause))
 		})
 	}
 }
@@ -86,24 +73,28 @@ func TestError_Error(t *testing.T) {
 			expectedOutput: "status 500",
 		},
 		{
-			name:           "everything known - should print the meaning first",
-			err:            &Error{Status: 429, Code: "daily_limit", Message: "come back tomorrow", Kind: ErrSpent},
+			name:           "everything the API said - should print the kind first",
+			err:            &Error{Kind: ErrSpent, Status: 429, Code: "daily_limit", Message: "come back tomorrow"},
 			expectedOutput: "allowance spent: status 429 daily_limit: come back tomorrow",
+		},
+		{
+			name:           "no answer - should print the cause and no status",
+			err:            &Error{Kind: ErrNoAnswer, Cause: context.DeadlineExceeded},
+			expectedOutput: "no answer: context deadline exceeded",
 		},
 	}
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.EqualError(t, tc.err, tc.expectedOutput)
-			assert.Equal(t, tc.err.Kind, errors.Unwrap(tc.err))
 		})
 	}
 }
 
-var fixedNow = time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
-
-func parseJSON(body []byte) (code, message string) {
-	var refusal struct{ Code, Message string }
-	_ = json.Unmarshal(body, &refusal)
-	return refusal.Code, refusal.Message
+func TestError_Unwrap(t *testing.T) {
+	err := fmt.Errorf("list items: %w", &Error{Kind: ErrNoAnswer, Cause: context.Canceled})
+	assert.ErrorIs(t, err, ErrNoAnswer)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.NotErrorIs(t, err, ErrUnavailable)
+	assert.Empty(t, (&Error{Status: 500}).Unwrap())
 }

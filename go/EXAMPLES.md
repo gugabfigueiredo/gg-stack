@@ -29,7 +29,7 @@ patterns/pages/                    a paged list as one sequence of items
 patterns/bulk/                     writes in batches and says what became of every item
 httpclient/sessionresolver/        replaces a refused session once, for everyone waiting
 httpclient/sharedpacer/            one pace for everyone who shares a limit
-httpclient/apierror/               what an API said when it refused, and the two kinds of limit
+httpclient/apierror/               one error type for every failed call, with its kind and what the API said
 httpclient/retrypolicy/            repeats a request for as long as an injected policy says so
 httpclient/remotejob/              starts work the API does on its own time only once, and waits for it
 httpclient/timewindow/             cuts a time range into adjacent windows

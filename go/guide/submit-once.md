@@ -13,7 +13,7 @@ id := fmt.Sprintf("%s-%d", operation, try)
 err := s.Submit(ctx, id)
 ```
 
-**An id that is taken isn't a failed start.** Only a job known to have failed makes room for the next id, and only when `Again` allows it.
+**When an id is taken, the job that holds it decides.** One that runs or is done is used; one known to have failed makes room for the next id, if `Again` allows it.
 [httpclient/remotejob/start.go:39](../httpclient/remotejob/start.go#L39)
 ```go
 switch status.State {
@@ -25,7 +25,7 @@ case Failed:
 	}
 ```
 
-**Work that can change before the next try is saved with its id and creation time first.** "Everything that is waiting" is something else a minute later. Until that is settled every run submits the same; what came in since waits for the next number. Once the remote idempotency retention window has passed, freeze it as unknown instead of submitting again.
+**Work that can change before the next try is saved with its id and creation time first.** "Everything that is waiting" is something else a minute later. Until that is settled every run submits the same, and what came in since waits for the next number. Once the API may have forgotten the id, freeze the work as unknown.
 [httpclient/remotejob/start_example_test.go:66](../httpclient/remotejob/start_example_test.go#L66)
 ```go
 if s.next == nil {
@@ -39,11 +39,11 @@ if s.retention > 0 && s.currentTime().Sub(s.next.createdAt) > s.retention {
 
 ## What goes wrong
 
-| Failure | Rule | Shown by |
+| Failure | Do | Shown by |
 |---|---|---|
-| lost answer taken for no | no new id; the same one again, but only while the API still remembers it | `TestStarter_Start_AnswerLost` |
-| id a retry can't find again | never random or the time of the call, unless saved before the first call | `still running from an earlier call` |
-| id collision | look at the job that holds the id first; if it isn't one to use, stop | `TestStarter_Start_JobTurnedDown` |
+| lost answer taken for no | send the same id again while the API remembers it, then freeze the work as unknown | `TestStarter_Start_AnswerLost` |
+| id a retry can't find again | work it out from the work, or make it once and save it before the first call | `still running from an earlier call` |
+| id collision | look at the job that holds the id, then use it, or return an error from `Check` | `TestStarter_Start_JobTurnedDown` |
 
 ## Ask first
 
@@ -61,26 +61,26 @@ if s.retention > 0 && s.currentTime().Sub(s.next.createdAt) > s.retention {
 | Once we know that | Then |
 |---|---|
 | it recognizes our id | this pattern, for as long as it remembers the id |
-| it gives its own id, and finds a job by a reference of ours | not solved here yet: raise it |
-| it does neither | nothing makes a second try safe: raise it |
-| nobody can tell | no second try and no new id. Keep the work as it is and raise the question |
+| it gives its own id, and finds a job by a reference of ours | save our reference first and look for it before starting again; no code yet: [propose it](../STYLE.md#when-gg-stack-has-no-answer) |
+| it does neither | send once; after a lost answer, a person looks before another try |
+| nobody can tell | hold the work with its id until whoever runs the API has answered |
 
 ## Outcomes
 
 | Outcome | Means | Do |
 |---|---|---|
 | `id` | the one job that does this work, from this try or an earlier one; it may be done | save it, then wait for the job or fetch its result |
-| `ErrFailed` | the job ended without a result, and `Again` allows no more | quarantine for inspection or splitting; never put back into waiting for automatic retry |
+| `ErrFailed` | the job ended without a result, and `Again` allows no more | set aside for inspection or splitting, out of automatic retry |
 | `ErrOutcomeUnknown` | the idempotency retention window passed before the outcome was known | freeze and escalate; retrying now could run the work twice |
 | `err` | refused, answer lost, or the check failed; a job may be running | your own error from `Check`: yours to decide. Any other: call `Start` again later with the same name while within retention |
 
 ## Yours to decide
 
 - **What names the work.** Two requests for the same work must get the same name, and work that is wanted again, such as today's run, a different one.
-- **Whether to use the job that holds a taken id**, and how to tell. To turn it down, return an error of your own from `Check`. It is asked only when `Submit` returns `ErrExists`.
-- **Which failures deserve another try**, and how many: that is `Again`.
-- **When to stop after a refusal.** One that is known to start nothing and won't pass later: put the work back and give a person the reason. A timeout isn't a refusal.
-- **What the project has already.** Keep its own states and ids if they name the work. Nothing has to call `Start`.
+- **Whether to use the job that holds a taken id**, and how to tell. `Check` is asked only when `Submit` returns `ErrExists`.
+- **Which failures get another try**, and how many: that is `Again`.
+- **When to stop after a refusal.** One that is known to start nothing and won't pass later: put the work back and give a person the reason. After a timeout, send the same id again.
+- **What the project has already.** Keep its own states and ids if they name the work.
 
 ## In use
 

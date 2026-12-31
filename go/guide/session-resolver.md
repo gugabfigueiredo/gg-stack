@@ -23,7 +23,7 @@ f.session, f.err = s.resolver.Resolve(ctx, f.rejected)
 ```
 
 **Across processes, lock the row.** When a refresh token works only once and several processes use it, read, exchange and save under one database lock (`SELECT … FOR UPDATE`), and look again once inside: another process may have refreshed already. A cache or a lock with an expiry can let two through.
-[httpclient/internal/remoteclients/session.go:46](../httpclient/internal/remoteclients/session.go#L46)
+[httpclient/internal/remoteclients/session.go:49](../httpclient/internal/remoteclients/session.go#L49)
 ```go
 if stored.AccessToken != rejected && u.now().Before(stored.ExpiresAt.Add(-expiryWindow)) {
 	return stored, nil

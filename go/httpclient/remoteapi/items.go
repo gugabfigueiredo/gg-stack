@@ -2,7 +2,6 @@ package remoteapi
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -20,7 +19,7 @@ const MaxSave = 100
 const ChangeResolution = time.Second
 
 // ErrTooLarge means the answer would be bigger than the API sends: ask for less at a time.
-var ErrTooLarge = errors.New("result too large")
+var ErrTooLarge = fmt.Errorf("result too large: %w", apierror.ErrRejected)
 
 // Changed returns the items changed within a window, all of them or none.
 func (c *Client) Changed(ctx context.Context, w timewindow.Window) ([]Item, error) {
@@ -47,7 +46,7 @@ func (c *Client) SaveItems(ctx context.Context, items []Item) (bulk.Result[Item]
 		return bulk.Result[Item]{}, err
 	}
 	if len(saved.Results) != len(items) {
-		return bulk.Result[Item]{}, fmt.Errorf("remoteapi: %d results for %d items", len(saved.Results), len(items))
+		return bulk.Result[Item]{}, unexpected(0, fmt.Errorf("%d results for %d items", len(saved.Results), len(items)))
 	}
 
 	var result bulk.Result[Item]
@@ -58,7 +57,9 @@ func (c *Client) SaveItems(ctx context.Context, items []Item) (bulk.Result[Item]
 		case r.Code == "not_attempted":
 			result.Unprocessed = append(result.Unprocessed, items[i])
 		default:
-			reason := &apierror.Error{Status: r.Status, Code: r.Code, Message: r.Message}
+			reason := &apierror.Error{
+				Kind: kindOf(r.Status, nil, r.Code), Status: r.Status, Code: r.Code, Message: r.Message,
+			}
 			result.Rejected = append(result.Rejected, bulk.Rejection[Item]{Item: items[i], Reason: reason})
 		}
 	}

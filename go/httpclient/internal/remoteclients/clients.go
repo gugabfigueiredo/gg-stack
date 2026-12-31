@@ -1,11 +1,8 @@
 package remoteclients
 
 import (
-	"errors"
-	"net/http"
 	"time"
 
-	"github.com/gugabfigueiredo/gg-stack/go/httpclient/apierror"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/remoteapi"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/retrypolicy"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/sessionresolver"
@@ -15,11 +12,6 @@ import (
 const (
 	defaultReplicas = 1
 	resolveTimeout  = 30 * time.Second
-)
-
-var (
-	ErrReconnect  = errors.New("user has to connect again")
-	ErrNotAllowed = errors.New("user may not do this")
 )
 
 // Options describes our side: where the API is, how many of our processes share its limit,
@@ -66,20 +58,5 @@ func (c *Clients) ForUser(userID string) *remoteapi.Client {
 		sessionresolver.Share(user, resolveTimeout),
 		sessionresolver.Options{Refused: remoteapi.Refused},
 	)
-	return remoteapi.NewClient(remoteapi.Options{
-		BaseURL:   c.opts.BaseURL,
-		Transport: session,
-		Classify:  meaningForUs,
-	})
-}
-
-func meaningForUs(refusal *apierror.Error) error {
-	switch {
-	case refusal.Code == "access_withdrawn":
-		// WHY: the token still works, but only connecting again brings back what the user took away.
-		return ErrReconnect
-	case refusal.Status == http.StatusForbidden:
-		return ErrNotAllowed
-	}
-	return nil
+	return remoteapi.NewClient(remoteapi.Options{BaseURL: c.opts.BaseURL, Transport: session})
 }

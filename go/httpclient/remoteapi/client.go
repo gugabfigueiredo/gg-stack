@@ -27,7 +27,7 @@ const (
 )
 
 // ErrGrantRefused means the refresh token is dead: no exchange will work with it again.
-var ErrGrantRefused = errors.New("remoteapi: refresh token refused")
+var ErrGrantRefused = fmt.Errorf("refresh token refused: %w", apierror.ErrUnauthorized)
 
 // Token is one exchange's result. The refresh token that bought it no longer works.
 type Token struct {
@@ -41,21 +41,18 @@ type Item struct {
 	Name string `json:"name"`
 }
 
-// Options tunes a Client. Transport is where the application adds sessions, pacing and retries;
-// Classify is where it says what a refusal means to it, returning nil for one it has no opinion on.
+// Options tunes a Client. Transport is where the application adds sessions, pacing and retries.
 type Options struct {
 	BaseURL   string
 	Timeout   time.Duration
 	Transport http.RoundTripper
-	Classify  func(*apierror.Error) error
 	Now       func() time.Time
 }
 
 type Client struct {
-	http     *http.Client
-	baseURL  string
-	classify func(*apierror.Error) error
-	now      func() time.Time
+	http    *http.Client
+	baseURL string
+	now     func() time.Time
 }
 
 func NewClient(opts Options) *Client {
@@ -64,9 +61,6 @@ func NewClient(opts Options) *Client {
 	}
 	if opts.Timeout <= 0 {
 		opts.Timeout = defaultTimeout
-	}
-	if opts.Classify == nil {
-		opts.Classify = func(*apierror.Error) error { return nil }
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -78,9 +72,8 @@ func NewClient(opts Options) *Client {
 			// WHY: a session transport authorizes every hop, so following a redirect could hand the token to another host.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		baseURL:  strings.TrimRight(opts.BaseURL, "/"),
-		classify: opts.Classify,
-		now:      opts.Now,
+		baseURL: strings.TrimRight(opts.BaseURL, "/"),
+		now:     opts.Now,
 	}
 }
 
@@ -98,34 +91,41 @@ func (c *Client) Exchange(ctx context.Context, refreshToken string) (Token, erro
 	defer resp.Body.Close()
 
 	if resp.StatusCode/100 != 2 {
-		if apierror.Read(resp, parseRefusal, c.now()).Code == "invalid_grant" {
-			return Token{}, ErrGrantRefused
+		refusal := c.refusal(resp)
+		if !aboutTheSession(refusal) {
+			refusal.Kind = apierror.ErrUnknown
 		}
 		// WHY: token endpoints can echo the credentials they were sent, and errors end up in logs.
-		return Token{}, fmt.Errorf("remoteapi: exchange token: status %d", resp.StatusCode)
+		refusal.Code, refusal.Message = "", ""
+		return Token{}, fmt.Errorf("remoteapi: exchange token: %w", refusal)
 	}
 	var token Token
-	if err := decode(resp.Body, &token); err != nil {
+	if err := decode(resp, &token); err != nil {
 		return Token{}, err
 	}
 	return token, nil
 }
 
+// WHY: an exchange happens in the middle of another call, which hands its error on as its own;
+// "not found" or "rejected" would then speak of what that call asked for.
+func aboutTheSession(refusal *apierror.Error) bool {
+	for _, kind := range []error{apierror.ErrForbidden, apierror.ErrNotFound, apierror.ErrRejected} {
+		if errors.Is(refusal, kind) {
+			return false
+		}
+	}
+	return true
+}
+
 // Refused reports whether the API turned down the session, rather than what the session may do.
 func Refused(resp *http.Response) bool {
-	switch resp.StatusCode {
-	case http.StatusUnauthorized:
-		return true
-	case http.StatusForbidden:
-		return resp.Header.Get("X-Auth-Error") == "token_expired"
-	}
-	return false
+	return kindOf(resp.StatusCode, resp.Header, "") == apierror.ErrUnauthorized
 }
 
 // Throttled reports whether the API asked for fewer requests, and for how long.
 // A spent allowance isn't that: pausing everyone for a moment won't bring it back.
 func Throttled(resp *http.Response) (time.Duration, bool) {
-	if limitOf(resp) != apierror.ErrThrottled {
+	if kindOf(resp.StatusCode, resp.Header, "") != apierror.ErrThrottled {
 		return 0, false
 	}
 	wait := apierror.RetryAfter(resp.Header, time.Now())
@@ -135,18 +135,22 @@ func Throttled(resp *http.Response) (time.Duration, bool) {
 	return wait, true
 }
 
-func limitOf(resp *http.Response) error {
+func kindOf(status int, header http.Header, code string) error {
 	switch {
-	case resp.StatusCode != http.StatusTooManyRequests:
-		return nil
-	case resp.Header.Get("X-Limit") == "daily":
+	case code == "invalid_grant":
+		return ErrGrantRefused
+	case code == "result_too_large":
+		return ErrTooLarge
+	case status == http.StatusForbidden && header.Get("X-Auth-Error") == "token_expired":
+		return apierror.ErrUnauthorized
+	case status == http.StatusTooManyRequests && header.Get("X-Limit") == "daily":
 		return apierror.ErrSpent
 	}
-	return apierror.ErrThrottled
+	return apierror.KindOf(status)
 }
 
 func (c *Client) items(ctx context.Context, path string) iter.Seq2[Item, error] {
-	return pages.All(ctx, func(ctx context.Context, cursor string) (pages.Page[Item], error) {
+	all := pages.All(ctx, func(ctx context.Context, cursor string) (pages.Page[Item], error) {
 		var page struct {
 			Items []Item `json:"items"`
 			Next  string `json:"next"`
@@ -154,6 +158,16 @@ func (c *Client) items(ctx context.Context, path string) iter.Seq2[Item, error] 
 		err := c.call(ctx, http.MethodGet, path+"?cursor="+url.QueryEscape(cursor), nil, &page)
 		return pages.Page[Item]{Items: page.Items, Next: page.Next}, err
 	})
+	return func(yield func(Item, error) bool) {
+		for item, err := range all {
+			if errors.Is(err, pages.ErrStalled) {
+				err = unexpected(0, err)
+			}
+			if !yield(item, err) {
+				return
+			}
+		}
+	}
 }
 
 func (c *Client) call(ctx context.Context, method, path string, in, out any) error {
@@ -166,18 +180,12 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("remoteapi: %w", c.refusal(resp))
 	}
-	return decode(resp.Body, out)
+	return decode(resp, out)
 }
 
-func (c *Client) refusal(resp *http.Response) error {
+func (c *Client) refusal(resp *http.Response) *apierror.Error {
 	refusal := apierror.Read(resp, parseRefusal, c.now())
-	refusal.Kind = limitOf(resp)
-	if refusal.Code == "result_too_large" {
-		refusal.Kind = ErrTooLarge
-	}
-	if meaning := c.classify(refusal); meaning != nil {
-		refusal.Kind = meaning
-	}
+	refusal.Kind = kindOf(resp.StatusCode, resp.Header, refusal.Code)
 	return refusal
 }
 
@@ -209,14 +217,22 @@ func (c *Client) send(ctx context.Context, method, path string, in any) (*http.R
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("remoteapi: send request: %w", err)
+		return nil, fmt.Errorf("remoteapi: send request: %w", apierror.NoAnswer(err))
 	}
 	return resp, nil
 }
 
-func decode(body io.Reader, out any) error {
-	if err := json.NewDecoder(io.LimitReader(body, maxResponse)).Decode(out); err != nil {
-		return fmt.Errorf("remoteapi: decode response: %w", err)
+func decode(resp *http.Response, out any) error {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
+	if err != nil {
+		return fmt.Errorf("remoteapi: read response: %w", apierror.NoAnswer(err))
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return unexpected(resp.StatusCode, fmt.Errorf("decode response: %w", err))
 	}
 	return nil
+}
+
+func unexpected(status int, cause error) error {
+	return fmt.Errorf("remoteapi: %w", &apierror.Error{Kind: apierror.ErrUnknown, Status: status, Cause: cause})
 }
