@@ -615,7 +615,7 @@ srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.R
 ```
 
 **Tests cover every way the code can fail, and every outcome a caller can reasonably expect.** A bug may come from unknown or unreasonable input or from a broken contract, never from a case we didn't cover. For every call that can fail, test that it does, and what is left behind: no half answer next to the error, nothing saved, nothing left open.
-[api/pkg/bookmarkapi/client_test.go:300](api/pkg/bookmarkapi/client_test.go#L300)
+[api/pkg/bookmarkapi/client_test.go:301](api/pkg/bookmarkapi/client_test.go#L301)
 ```go
 	name:          "answer of another shape - should not return the part that fits",
 	baseURL:       malformed.URL,

@@ -265,7 +265,6 @@ func TestClient_SetTitle(t *testing.T) {
 
 func TestClient_NoAnswer(t *testing.T) {
 	down := httptest.NewServer(http.NotFoundHandler())
-	down.Close()
 	var request string
 	malformed := httptest.NewServer(respond(http.StatusOK, `[{"id":2,"url":"https://b.test"},{"id":"one"}]`, &request))
 	defer malformed.Close()
@@ -275,6 +274,8 @@ func TestClient_NoAnswer(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer silent.Close()
+	// WHY: closed last, or the next server may be given its port and answer.
+	down.Close()
 
 	tt := []struct {
 		name          string
