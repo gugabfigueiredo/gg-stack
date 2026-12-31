@@ -46,11 +46,15 @@ the user and asks. Usually it is one of these:
 
 ## Update
 
-Never by itself, and only to what the user has seen.
+Never by itself, only when the user asks for it.
 
-1. `~/.local/bin/gg-stack update` shows what is new, and which guards change.
-2. The user sends the message `update gg-stack <commit>`, or answers the question in a terminal.
-3. `~/.local/bin/gg-stack update --to <commit>` installs that commit. The same way leads back to an older one.
+1. The user's message starts with `update gg-stack`. More may follow. It means the latest release: the highest
+   tag such as `v1.2.0`, not what is newest on `main`.
+2. `~/.local/bin/gg-stack update` shows what is new and which guards change, and installs it. Tell the user what changed.
+
+Without that message the same command only shows what is new, or asks when a person runs it in a terminal.
+For any other version the user names a release or a commit, `update gg-stack <version>`, and the command is
+`~/.local/bin/gg-stack update --to <version>`. One from elsewhere is named by the commit that `update --from` shows.
 
 An agent never writes that message, or the approval it leaves, itself. The question stops mistakes; it
 can't stop an agent that is set on answering it.
@@ -73,7 +77,8 @@ installing does. What the guards remembered stays in `~/.agents/state`.
 | `~/.gemini/config/plugins/gg-stack` | the same for Antigravity |
 
 A clone is for work on gg-stack. What you change there isn't in use until it is committed, on `main`
-of the place `update` looks at (`~/.local/share/gg-stack/source`), and installed.
+of the place `update` looks at (`~/.local/share/gg-stack/source`), part of a release there or named by its commit,
+and installed.
 
 Skills and guards share `~/.agents/env.sh`; the `plan` skill doesn't run without the session's id from it. The user adds this to `~/.zshenv` or `~/.bashrc`; `check` says
 so when it is missing:

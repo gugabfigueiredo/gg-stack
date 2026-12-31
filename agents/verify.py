@@ -202,9 +202,9 @@ def plan(a):
 
 def approval(a):
     kept = os.path.join(a.place.state, 'update-approval.py', 'gg-stack', 'approved.json')
-    a.send('update-approval.py', 'UserPromptSubmit', prompt='should I update gg-stack abcdef1?')
+    a.send('update-approval.py', 'UserPromptSubmit', prompt='should I update gg-stack?')
     early = os.path.exists(kept)
-    if a.send('update-approval.py', 'UserPromptSubmit', prompt='update gg-stack abcdef1') is None:
+    if a.send('update-approval.py', 'UserPromptSubmit', prompt='update gg-stack') is None:
         return None, None
     return 'recorded' if os.path.exists(kept) else '', 'recorded too early' if early else ''
 

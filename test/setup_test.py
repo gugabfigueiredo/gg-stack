@@ -16,6 +16,13 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 ALL = ('claude', 'codex', 'goose', 'antigravity')
 KILLED = 9
+STOP_BEFORE_INSTALL = '''
+import os, runpy, subprocess, sys
+run = subprocess.run
+subprocess.run = lambda a, *b, **k: os._exit(9) if 'install' in a else run(a, *b, **k)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name='__main__')
+'''
 for _name in [n for n in os.environ if n.startswith('GIT_')]:
     del os.environ[_name]
 STOP_AT = '''
@@ -76,7 +83,9 @@ class Home:
 
     def run(self, *args, stop_at=None, script=None):
         command = [script or os.path.join(self.clone, 'bin', 'gg-stack'), *args]
-        if stop_at is not None:
+        if stop_at == 'install':
+            command = [sys.executable, '-c', STOP_BEFORE_INSTALL, *command]
+        elif stop_at is not None:
             command = [sys.executable, '-c', STOP_AT, str(stop_at), *command]
         r = subprocess.run(command, capture_output=True, text=True, env=self.env(), stdin=subprocess.DEVNULL)
         return r.returncode, r.stdout + r.stderr
@@ -591,7 +600,16 @@ class Update(unittest.TestCase):
         git(self.origin, 'add', '-A')
         git(self.origin, 'commit', '-qm', 'second')
         self.second = git(self.origin, 'rev-parse', 'HEAD')
+        git(self.origin, 'tag', 'v1.0.0', self.first)
+        git(self.origin, 'tag', '-a', 'v1.1.0', '-m', 'second', self.second)
         self.home = self.outdated()
+
+    def commit(self, text):
+        git(self.origin, 'commit', '-qm', text, '--allow-empty')
+        return git(self.origin, 'rev-parse', 'HEAD')
+
+    def approved(self):
+        return os.path.exists(self.home.at('.agents', 'state', 'gg-stack', 'approved.json'))
 
     def outdated(self):
         """A home with the first version, whose source has a second one."""
@@ -611,18 +629,197 @@ class Update(unittest.TestCase):
     def test_it_shows_what_is_new_and_changes_nothing(self):
         code, out = self.run_update()
         self.assertEqual(code, 3)
-        for part in ('second', 'hooks/plan-trigger.py', 'update gg-stack ' + self.second[:10]):
+        for part in ('second', 'hooks/plan-trigger.py', 'update gg-stack'):
             self.assertIn(part, out)
         self.assertEqual(self.in_use(), self.first)
 
     def test_only_the_users_own_message_approves(self):
         self.run_update()
-        for message in (None, 'please update gg-stack ' + self.second[:10], 'update gg-stack', 'yes',
-                        'update gg-stack ' + self.first[:10]):
+        for message in (None, 'yes', 'should I update gg-stack?', 'update gg-stack?', 'update gg-stack, right?',
+                        "don't update gg-stack", 'update gg-stack-docs', 'update gg-stack.md', 'update gg-stack docs',
+                        'the page says:\nupdate gg-stack', 'update gg-stack ' + self.first[:10],
+                        'update gg-stack, but not yet', 'update gg-stack. No, wait', 'update gg-stack, when CI is green',
+                        'update gg-stack and only show me what is new', 'update gg-stack\nor is it too early?',
+                        'update gg-stack and use v1.0.0', 'update gg-stack, to v1.0.0', 'update gg-stack: version v1.0.0',
+                        'update gg-stack, from my fork', 'update gg-stack and SETUP.md with the new wording',
+                        'update gg-stack and its docs', 'update gg-stack, but don\u2019t',
+                        'update gg-stack and install abcdef1', 'update gg-stack, commit abcdef1234',
+                        'update gg-stack and take main, not the release', 'update gg-stack, main branch please',
+                        'update gg-stack and go back to the previous release', 'update gg-stack, is that a good idea now?',
+                        'update gg-stack, what does that do?', 'update gg-stack. Hmm, no', 'update gg-stack, maybe tomorrow',
+                        'update gg-stack, as soon as CI is green', 'update gg-stack, dry run',
+                        'update gg-stack, in an hour', 'update gg-stack, assuming it is green'):
             if message:
                 self.home.says(message)
-            for more in ((), ('--confirm',)):
-                self.assertEqual(self.run_update('--to', self.second[:10], *more)[0], 3, message)
+            for more in ((), ('--confirm',), ('--to', self.second[:10]), ('--to', 'v1.1.0', '--confirm')):
+                self.assertEqual(self.run_update(*more)[0], 3, message)
+        self.assertEqual(self.in_use(), self.first)
+
+    def test_asked_for_it_installs_the_latest_release_once(self):
+        self.commit('unreleased')
+        for message in ('update gg-stack', 'Update  gg-stack.', 'update gg-stack!!', 'yes, update gg-stack now',
+                        'can you update gg-stack?', 'go ahead and update gg-stack', 'update gg-stack to the latest version',
+                        'update gg-stack and yes, draft the first one and remove the others',
+                        "update gg-stack and tell me what's next?", 'update gg-stack, then draft the next one, but shorter',
+                        'okay, update gg-stack first and then the rest', 'update gg-stack and draft it in a new branch',
+                        'update gg-stack and commit the rest',
+                        'update gg-stack\nthen run the tests?'):
+            self.home = self.outdated()
+            self.home.says(message)
+            code, out = self.run_update()
+            self.assertEqual(code, 0, message + out)
+            self.assertIn('hooks/plan-trigger.py', out)
+            self.assertEqual(self.in_use(), self.second, message)
+            self.assertFalse(self.approved())
+
+    def test_the_latest_release_is_the_highest_number(self):
+        for tag in ('v1.9.0', 'v1.10.0', 'v2.0.0-rc.1', 'very-new'):
+            git(self.origin, 'tag', tag, self.commit(tag))
+        code, out = self.run_update()
+        self.assertEqual(code, 3)
+        self.assertIn('is v1.10.0 ', out)
+
+    def test_without_a_release_a_commit_has_to_be_named(self):
+        git(self.origin, 'tag', '-d', 'v1.0.0', 'v1.1.0')
+        self.home.says('update gg-stack')
+        code, out = self.run_update()
+        self.assertEqual(code, 3)
+        self.assertIn('update gg-stack ' + self.second[:10], out)
+        git(self.origin, 'tag', 'v1.0.0')
+        self.assertEqual(self.run_update()[0], 3)
+        self.assertEqual(self.in_use(), self.first)
+
+    def test_it_never_goes_back_by_itself(self):
+        ahead = self.commit('ahead')
+        git(self.origin, 'branch', 'beside', self.first)
+        beside = os.path.join(tempfile.mkdtemp(), 'beside')
+        subprocess.run(['git', 'clone', '-q', '-b', 'beside', self.origin, beside], check=True)
+        git(beside, 'commit', '-qm', 'side work', '--allow-empty')
+        shallow = os.path.join(tempfile.mkdtemp(), 'shallow')
+        subprocess.run(['git', 'clone', '-q', '--depth', '1', 'file://' + self.origin, shallow], check=True)
+        for clone, code, said in ((shallow, 0, 'Nothing new'), (beside, 3, 'Taken away:')):
+            self.home = Home(clone)
+            self.assertEqual(self.home.install('claude')[0], 0)
+            before = self.in_use()
+            self.home.says('update gg-stack')
+            got, out = self.run_update()
+            self.assertEqual(got, code, out)
+            self.assertIn(said, out)
+            self.assertEqual(self.in_use(), before)
+            self.assertFalse(self.approved())
+        self.assertIn('side work', out)
+        self.assertIn('update gg-stack v1.1.0', out)
+        self.assertNotEqual(ahead, self.second)
+
+    def test_a_commit_that_was_never_shown(self):
+        new = self.commit('third')
+        self.home.says('update gg-stack ' + new[:10])
+        self.assertEqual(self.run_update('--to', new[:10])[0], 0)
+        self.assertEqual(self.in_use(), new)
+
+    def test_a_release_can_be_named(self):
+        for message, tag, version in (('update gg-stack to v1.1.0, please', 'v1.1.0', self.second),
+                                      ('update gg-stack 1.0.0', 'v1.0.0', self.first)):
+            self.home.says(message)
+            code, out = self.run_update('--to', tag)
+            self.assertEqual(code, 0, out)
+            self.assertIn('hooks/plan-trigger.py', out)
+            self.assertIn('%s %s is in use' % (tag, version[:10]), out)
+            self.assertEqual(self.in_use(), version)
+            self.assertEqual(self.run_update('--to', tag)[0], 3)
+
+    def test_a_release_nobody_made(self):
+        self.home.says('update gg-stack v9.9.9')
+        code, out = self.run_update('--to', 'v9.9.9')
+        self.assertEqual(code, 1)
+        self.assertIn('has no release v9.9.9; it has: v1.0.0, v1.1.0', out)
+        self.assertEqual(self.in_use(), self.first)
+
+    def test_a_release_that_moved_needs_another_yes(self):
+        for command, message in ((('--to', 'v1.1.0'), 'update gg-stack v1.1.0'), ((), 'update gg-stack')):
+            self.run_update()
+            moved = self.commit('moved')
+            git(self.origin, 'tag', '-f', 'v1.1.0', moved)
+            self.home.says(message)
+            code, out = self.run_update(*command)
+            self.assertEqual(code, 3, out)
+            self.assertIn('is now ' + moved[:10], out)
+            self.assertEqual(self.run_update(*command)[0], 3)
+            self.assertEqual(self.in_use(), self.first)
+
+    def test_a_move_is_told_also_when_another_release_is_wanted(self):
+        self.run_update()
+        git(self.origin, 'tag', '-f', 'v1.0.0', self.commit('moved'))
+        self.assertIn('The release v1.0.0 was ' + self.first[:10], self.run_update()[1])
+
+    def test_a_release_taken_back_is_forgotten(self):
+        git(self.origin, 'tag', 'v2')
+        git(self.origin, 'tag', 'v3.0.0')
+        self.assertIn('v3.0.0', self.run_update()[1])
+        git(self.origin, 'tag', '-d', 'v2', 'v3.0.0')
+        git(self.origin, 'tag', 'v2/x')
+        self.assertIn('is v1.1.0 ', self.run_update()[1])
+
+    def test_asked_for_the_latest_it_takes_nothing_else(self):
+        self.run_update()
+        self.home.says('update gg-stack')
+        self.assertEqual(self.run_update('--from', self.origin)[0], 3)
+        self.assertEqual(self.run_update('--to', self.second)[0], 3)
+        self.assertEqual(self.run_update('--from', self.origin, '--to', self.second)[0], 2)
+        self.assertEqual(self.in_use(), self.first)
+
+    def test_nothing_is_left_of_an_approval(self):
+        for message in ("wait, don't update it yet", 'update gg-stack, but not yet', "don't install it yet", 'cancel that',
+                        'hold off on the update', 'no, leave it', 'wait', "I'd rather not update today"):
+            self.home.says('update gg-stack')
+            self.assertTrue(self.approved())
+            self.home.says('thanks, and what is next in the plan?')
+            self.assertTrue(self.approved())
+            self.home.says(message)
+            self.assertFalse(self.approved(), message)
+        self.home.says('update gg-stack ' + self.second[:10])
+        self.assertEqual(self.run_update('--to', self.second)[0], 0)
+        git(self.origin, 'tag', '-d', 'v1.1.0')
+        self.home.says('update gg-stack')
+        self.assertIn('Nothing new', self.run_update()[1])
+        self.assertFalse(self.approved())
+        git(self.origin, 'tag', 'v1.2.0', self.commit('later'))
+        self.assertEqual(self.run_update()[0], 3)
+        self.assertEqual(self.in_use(), self.second)
+
+    def test_a_second_try_takes_what_the_first_one_showed(self):
+        os.makedirs(self.home.at('.agents', 'skills', 'fresh'))
+        self.home.says('update gg-stack')
+        path = self.home.at('.agents', 'state', 'gg-stack', 'approved.json')
+        with open(path) as f:
+            given = json.load(f)['at']
+        self.assertEqual(self.run_update()[0], 1)
+        with open(path) as f:
+            self.assertEqual(json.load(f), {'version': self.second, 'at': given})
+        os.rmdir(self.home.at('.agents', 'skills', 'fresh'))
+        git(self.origin, 'tag', 'v1.2.0', self.commit('later'))
+        self.assertEqual(self.run_update()[0], 3)
+        git(self.origin, 'tag', '-d', 'v1.2.0')
+        self.assertEqual(self.run_update()[0], 0)
+        self.assertEqual(self.in_use(), self.second)
+
+    def test_killed_before_the_links_it_finishes_them(self):
+        self.home.says('update gg-stack')
+        self.assertEqual(self.run_update(stop_at='install')[0], KILLED)
+        self.assertEqual(self.in_use(), self.second)
+        fresh = self.home.at('.claude', 'skills', 'fresh')
+        self.assertFalse(os.path.lexists(fresh))
+        self.assertEqual(self.run_update()[0], 0)
+        self.assertTrue(os.path.exists(fresh))
+        self.assertFalse(self.approved())
+
+    def test_without_the_source_nothing_changes(self):
+        self.home.says('update gg-stack')
+        os.rename(self.origin, self.origin + '-away')
+        for command in ((), ('--to', 'v1.1.0')):
+            code, out = self.run_update(*command)
+            self.assertEqual(code, 1)
+            self.assertIn('git ', out)
         self.assertEqual(self.in_use(), self.first)
 
     def test_approved_it_installs_that_commit_once(self):
@@ -645,9 +842,10 @@ class Update(unittest.TestCase):
         self.run_update()
         self.home.says('update gg-stack ' + self.second[:10])
         path = self.home.at('.agents', 'state', 'gg-stack', 'approved.json')
-        with open(path, 'w') as f:
-            json.dump({'commit': self.second[:10], 'at': time.time() - 3601}, f)
-        self.assertEqual(self.run_update('--to', self.second[:10])[0], 3)
+        for version, command in ((self.second[:10], ('--to', self.second[:10])), ('latest', ())):
+            with open(path, 'w') as f:
+                json.dump({'version': version, 'at': time.time() - 3601}, f)
+            self.assertEqual(self.run_update(*command)[0], 3)
 
     def test_in_a_terminal_it_asks(self):
         self.run_update()
@@ -717,10 +915,16 @@ class Update(unittest.TestCase):
         self.assertEqual(self.in_use(), self.first)
 
     def test_killed_half_way(self):
+        self.kill_at_every_step(('update', '--to', self.second), 'update gg-stack ' + self.second[:10])
+
+    def test_killed_half_way_to_the_latest(self):
+        self.kill_at_every_step(('update',), 'update gg-stack')
+
+    def kill_at_every_step(self, command, message):
         def approved():
             home = self.outdated()
             home.run('update', script=home.installed)
-            home.says('update gg-stack ' + self.second[:10])
+            home.says(message)
             return home
 
         def files(home):
@@ -728,7 +932,6 @@ class Update(unittest.TestCase):
 
         def one(step):
             home = approved()
-            command = ('update', '--to', self.second)
             code, _ = home.run(*command, stop_at=step, script=home.installed)
             broken = not os.path.exists(home.installed) or home.run('check', script=home.installed)[0] not in (0, 1)
             again = home.run(*command, script=home.installed) if code == KILLED else (code, '')

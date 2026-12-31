@@ -4,14 +4,16 @@
 usage: gg-stack check                              what is there, what is missing, the next command
        gg-stack install --agent <name> [...]       claude, codex, goose or antigravity; once for each
        gg-stack verify [--agent <name> ...]        prove that each guard refuses what it should
-       gg-stack update [--from <url or folder>]    show what is new
-       gg-stack update --to <commit>               install exactly that
+       gg-stack update [--from <url or folder>]    show the latest release, and install it if asked for
+       gg-stack update --to <version>              install exactly that, also an older one
        gg-stack uninstall [--agent <name> ...]     take it back; without --agent, all of it
 
-check, verify and a plain update change nothing in use. The others show what they will do and ask.
+check and verify change nothing in use. The others show what they will do and ask.
 Without a terminal nobody can be asked: install and uninstall then stop (exit 3) until they are
-run with --confirm, after the user's yes. update --to needs the user's own message
-"update gg-stack <commit>", which the update-approval hook records.
+run with --confirm, after the user's yes. update needs the user's own message "update gg-stack",
+which the update-approval hook records. It stands for the latest release, the highest tag such as
+v1.2.0. Another one is named: "update gg-stack <version>", a release or a commit. One from elsewhere
+(--from) is named by the commit that is shown.
 
 A version is a commit, whole, in ~/.local/share/gg-stack/versions; `current` names the one in use
 and everything else links to it. Only links it makes itself are changed or removed: when
@@ -53,6 +55,8 @@ COMMIT = re.compile('[0-9a-f]{40}')
 APPROVAL_SECONDS = 3600
 KEPT_VERSIONS = 2
 NEWEST = 'refs/heads/source'
+ASKED_FOR_LATEST = 'latest'
+TAG = re.compile(r'v\d+\.\d+\.\d+')
 HALF = '.gg-stack-new'
 COMMAND = '~/.local/bin/gg-stack'
 
@@ -522,32 +526,156 @@ def install(args):
         print('Codex runs new hooks only after the user has trusted them: it asks at its next start.')
 
 
-def show_update(args):
+def usual_source():
     with open(SOURCE) as f:
-        source = args.source or f.read().strip()
-    source = os.path.abspath(os.path.expanduser(source)) if os.path.isdir(os.path.expanduser(source)) else source
-    with alone(state()):
-        new, now = fetch(source, 'refs/heads/main', NEWEST), installed()
-    if in_repo('merge-base', '--is-ancestor', new, now, ok=True) is not None:
-        print('Nothing new: %s has %s, installed is %s.' % (source, new[:10], now[:10]))
-        return
-    print('Installed %s, new in %s: %s\n' % (now[:10], source, new[:10]))
-    print(in_repo('log', '--no-decorate', '--format=%h %ad %s', '--date=short', '%s..%s' % (now, new)))
+        return f.read().strip()
+
+
+def releases():
+    """Each release tag that is known here, with its commit, the latest one last."""
+    lines = in_repo('for-each-ref', '--sort=v:refname', '--format=%(refname:strip=2) %(objectname) %(*objectname)', 'refs/tags')
+    found = [line.split() for line in lines.splitlines()]
+    return {words[0]: words[-1] for words in found if TAG.fullmatch(words[0])}
+
+
+def fetch_releases():
+    """Returns the releases, and those that name another commit than when they were last seen."""
+    before = releases()
+    in_repo('fetch', '-q', '--no-tags', '--prune', '--update-shallow', usual_source(), '+refs/tags/v*:refs/tags/v*')
+    now = releases()
+    for tag in now:
+        if before.get(tag, now[tag]) != now[tag]:
+            print('The release %s was %s and is now %s.' % (tag, before[tag][:10], now[tag][:10]))
+    return now, {tag: before[tag] for tag in now if before.get(tag, now[tag]) != now[tag]}
+
+
+def refuse_moved(tag, now, moved):
+    if tag in moved:
+        forget_approval()
+        raise Stop('Nothing was changed. The release %s was %s and is now %s. Show this to the user and ask.'
+                   % (tag, moved[tag][:10], now[tag][:10]), 3)
+
+
+def called(commit):
+    """The commit, and the release it is."""
+    return ' '.join([*[tag for tag, c in releases().items() if c == commit][-1:], commit[:10]])
+
+
+def is_in(old, new):
+    return in_repo('merge-base', '--is-ancestor', old, new, ok=True) is not None
+
+
+def show_changes(now, new):
+    for title, old, more in (('New:', now, new), ('Taken away:', new, now)):
+        commits = in_repo('log', '--no-decorate', '--format=%h %ad %s', '--date=short', '%s..%s' % (old, more))
+        if commits:
+            print(title + '\n' + commits)
     ran = in_repo('diff', '--stat', now, new, '--', 'hooks', 'agents', 'bin', 'env.sh')
     print('\nChanged in what runs without being asked:\n' + (ran or ' nothing'))
     skilled = in_repo('diff', '--dirstat=files,0,cumulative', now, new, '--', 'skills')
-    print('\nChanged in skills:\n' + (skilled or ' nothing'))
-    raise Stop('\nNothing was changed. Show this to the user. To approve it, the user sends this as a message of its own:\n'
-               '  update gg-stack %s' % new[:10], 3)
+    print('\nChanged in skills:\n' + (skilled or ' nothing'), flush=True)
 
 
-def approval_for(commit):
+def approval():
+    """What the user asked for within the hour: a version, or the latest. Empty when nothing."""
     try:
         with open(APPROVAL) as f:
             given = json.load(f)
-        return commit.startswith(given['commit']) and 0 <= time.time() - given['at'] < APPROVAL_SECONDS
+        return (given.get('version') or given['commit']) if 0 <= time.time() - given['at'] < APPROVAL_SECONDS else ''
     except (OSError, ValueError, KeyError):
-        return False
+        return ''
+
+
+def forget_approval():
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(APPROVAL)
+
+
+def keep_approval_for(commit):
+    """A second try may install what the first one showed, and nothing that came after it."""
+    with open(APPROVAL) as f:
+        given = json.load(f)
+    with open(APPROVAL + '.new', 'w') as f:
+        json.dump(dict(given, version=commit), f)
+    os.rename(APPROVAL + '.new', APPROVAL)
+
+
+def latest(args):
+    """Show what is new. Returns the commit of the latest release if the user asked for it."""
+    source = args.source or usual_source()
+    source = os.path.abspath(os.path.expanduser(source)) if os.path.isdir(os.path.expanduser(source)) else source
+    tag = None
+    with alone(state()):
+        new, now = fetch(source, 'refs/heads/main', NEWEST), installed()
+        if os.path.exists(os.path.join(REPO, 'shallow')):
+            # WHY: a history that was cut off can't tell whether a release is older than what is installed.
+            in_repo('fetch', '-q', '--no-tags', '--unshallow', source, '+refs/heads/main:' + NEWEST, ok=True)
+        if not args.source:
+            released, moved = fetch_releases()
+            if released:
+                tag, new = list(released.items())[-1]
+                refuse_moved(tag, released, moved)
+    what = 'the latest release of %s is' % source if tag else 'main of %s is at' % source
+    asked = tag and approval() in (ASKED_FOR_LATEST, new)
+    if is_in(new, now):
+        print('Nothing new: %s %s, installed is %s.' % (what, called(new), called(now)))
+        print('If something of it is missing, `gg-stack check` says so.')
+        # WHY: an update killed half way has the new version in use and its links unfinished.
+        if asked and new == now:
+            return new
+        if approval() == ASKED_FOR_LATEST:
+            forget_approval()
+        return None
+    print('Installed is %s, %s %s\n' % (called(now), what, called(new)))
+    show_changes(now, new)
+    whole = is_in(now, new)
+    if asked and whole:
+        keep_approval_for(new)
+        return new
+    if approved_by_terminal('Install it?'):
+        return new
+    why, name = '', ' ' + (tag or new[:10])
+    if not whole:
+        why = 'What is installed isn\'t part of it, so the version has to be named. '
+    elif tag:
+        name = ''
+    elif not args.source:
+        why = 'There is no release yet, so a commit has to be named. '
+    if name and approval() == ASKED_FOR_LATEST:
+        forget_approval()
+    raise Stop('\nNothing was changed. %sShow this to the user. It is installed after the user\'s own message:\n'
+               '  update gg-stack%s' % (why, name), 3)
+
+
+def named_by_user(args, now):
+    if args.source:
+        raise Stop('--from and --to exclude each other; name the commit that --from shows with --to alone', 2)
+    if TAG.fullmatch(args.to):
+        with alone(state()):
+            known, moved = fetch_releases()
+        if args.to not in known:
+            raise Stop('%s has no release %s; it has: %s' % (usual_source(), args.to, ', '.join(known) or 'none'))
+        refuse_moved(args.to, known, moved)
+        commit = known[args.to]
+    elif re.fullmatch('[0-9a-f]{7,40}', args.to):
+        commit = in_repo('rev-parse', '--verify', '-q', args.to + '^{commit}', ok=True)
+        if not commit:
+            with alone(state()):
+                fetch(usual_source(), 'refs/heads/main', NEWEST)
+            commit = in_repo('rev-parse', '--verify', '-q', args.to + '^{commit}', ok=True)
+    else:
+        raise Stop('--to takes a release such as v1.2.0, or a commit', 2)
+    if not commit:
+        raise Stop('%s is not on main of %s; one from elsewhere is known after `gg-stack update --from <url>`' % (args.to, usual_source()))
+    if commit != now:
+        show_changes(now, commit)
+    asked = approval()
+    if (asked and (asked == args.to or commit.startswith(asked))
+            or approved_by_terminal('Replace gg-stack %s by %s?' % (called(now), called(commit)))):
+        return commit
+    raise Stop('\nNothing was changed. This needs the user\'s own message:\n'
+               '  update gg-stack %s\n'
+               'After "update gg-stack" alone, run `gg-stack update` without --to.' % args.to, 3)
 
 
 def update(args):
@@ -557,16 +685,9 @@ def update(args):
         raise Stop('The installed copy is damaged; `gg-stack check` says how to repair it.')
     if not now:
         raise Stop('gg-stack is not installed; `gg-stack check` says how')
-    if not args.to:
-        return show_update(args)
-    if not re.fullmatch('[0-9a-f]{7,40}', args.to):
-        raise Stop('--to takes the commit that `gg-stack update` showed', 2)
-    commit = in_repo('rev-parse', '--verify', '-q', args.to + '^{commit}', ok=True)
+    commit = named_by_user(args, now) if args.to else latest(args)
     if not commit:
-        raise Stop('%s is not known here; run `gg-stack update` again' % args.to)
-    if not approval_for(commit) and not approved_by_terminal('Replace gg-stack %s by %s?' % (now[:10], commit[:10])):
-        raise Stop('Nothing was changed. This needs the user\'s own message, with nothing else in it:\n'
-                   '  update gg-stack %s' % commit[:10], 3)
+        return
     with alone(before):
         unpack(commit)
         agents = switched_on()
@@ -577,9 +698,8 @@ def update(args):
                           env=dict(os.environ, **remembered()))
     if done.returncode:
         raise Stop('gg-stack %s is in use, but its links are not finished; see above.' % commit[:10])
-    with contextlib.suppress(FileNotFoundError):
-        os.unlink(APPROVAL)
-    print('gg-stack %s is in use, before it was %s. Next: %s verify' % (commit[:10], now[:10], COMMAND))
+    forget_approval()
+    print('gg-stack %s is in use, before it was %s. Next: %s verify' % (called(commit), called(now), COMMAND))
 
 
 def uninstall(args):
