@@ -25,6 +25,7 @@ patterns/progress/                 goes on from a saved position, saved only onc
 patterns/owed/                     sends the messages that were saved with a change, until each is settled
 patterns/once/                     does the work of a message once, and gives a repeat the first answer
 patterns/decide/                   writes a decision only if what it was made on is still true
+patterns/since/                    reads what changed since the last run, late items included
 patterns/lastknown/                serves the last known value when a newer one can't be had
 patterns/memorybudget/             lets jobs run only while their memory fits together
 patterns/setup/                    checks before it changes anything, and removes only what it created

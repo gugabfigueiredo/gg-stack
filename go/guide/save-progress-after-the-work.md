@@ -40,4 +40,5 @@ if err := store.Save(ctx, batch.Next); err != nil {
 | If | Then |
 |---|---|
 | pieces finish out of order | keep the finished pieces in a set, and move the position over those that are done without a gap. There is no code for this here yet, so [propose it](../STYLE.md#when-gg-stack-has-no-answer) first |
+| the source is asked for what changed since a time | [Read what changed since last time](read-what-changed-since-last-time.md) |
 | the work is one Temporal activity, and its progress may end with it | [Resume from the heartbeat](resume-from-the-heartbeat.md) |

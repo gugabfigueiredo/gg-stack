@@ -20,6 +20,7 @@ A trial has worked in one place, or is being tried out. If none of these is your
 | The same message or request arrives twice, and doing its work again does harm | lost-or-twice at-once crash | [Take in once](guide/take-in-once.md) (trial) |
 | Two programs read the same data, both decide, and both write: the last one is given away twice, or newer data is overwritten | at-once lost-or-twice out-of-date | [Decide in the store](guide/decide-in-the-store.md) (trial) |
 | Long work forgets how far it got after a crash, or skips a piece it never finished | crash lost-or-twice takes-long | [Save progress after the work](guide/save-progress-after-the-work.md) |
+| A regular import of what is new or changed misses what shows up late or is corrected afterwards, without an error | out-of-date lost-or-twice | [Read what changed since last time](guide/read-what-changed-since-last-time.md) (trial) |
 | A queue that redelivers loses messages that failed, or brings one unreadable message back forever | lost-or-twice refused | [Acknowledge or redeliver](guide/acknowledge-or-redeliver.md) |
 | We stop working whenever the source of our data is down, although old data would do no harm | source-fails out-of-date | [Last known value](guide/last-known-value.md) (trial) |
 | Jobs that must hold their data in memory are small enough alone, and together they use it up | limit at-once | [Shared memory budget](guide/shared-memory-budget.md) (trial) |
@@ -40,7 +41,7 @@ A trial has worked in one place, or is being tried out. If none of these is your
 | Temporal: a workflow runs many activities, and each result leads to more work | temporal at-once | [Fan-out on one selector](guide/fan-out-on-one-selector.md) |
 | Temporal: one activity finds out that none of the others can succeed | temporal at-once source-fails | [Stop everything once](guide/stop-everything-once.md) |
 | Temporal: a cancelled workflow has to give something back | temporal crash | [Cleanup that survives cancellation](guide/cleanup-that-survives-cancellation.md) |
-| Temporal: an activity ends in a way we planned for, but as an error: its result is lost and it is retried | temporal refused lost-or-twice | [Expected outcomes are data](guide/expected-outcomes-are-data.md) |
+| Temporal: an activity ends in a way we planned for, but as an error: its result is lost and it is retried | temporal refused | [Expected outcomes are data](guide/expected-outcomes-are-data.md) |
 | Temporal: a long activity starts from the beginning whenever its worker restarts | temporal crash takes-long | [Resume from the heartbeat](guide/resume-from-the-heartbeat.md) |
 | Temporal: a workflow has to wait for minutes or hours, and an activity that sleeps holds a worker | temporal takes-long limit | [Wait in the workflow](guide/wait-in-the-workflow.md) (trial) |
 | Temporal: a workflow runs for days and its history fills up | temporal takes-long limit | [Checkpoint, drain, continue as new](guide/checkpoint-drain-continue-as-new.md) (trial) |
@@ -72,6 +73,7 @@ Classifying tags map everyday symptoms to patterns for weighted fuzzy search (`s
 | take-in-once | idempotent-receiver inbox deduplication duplicate-message repeated-webhook idempotency-key exactly-once | side-effect:receive-once |
 | decide-in-the-store | race-condition lost-update optimistic-locking compare-and-swap version etag overselling lease claim lock unique-constraint | side-effect:conditional-write |
 | save-progress-after-the-work | checkpoint cursor resume bookmark crash-recovery sync | scope:cursor-loop |
+| read-what-changed-since-last-time | incremental-sync watermark high-water-mark updated-since modified-since delta late-arriving import missing-records | scope:changed-since |
 | acknowledge-or-redeliver | queue ack nack dlq poison-message redelivery consumer | scope:message-queue |
 | last-known-value | cache stale fallback degraded availability outage | freshness:stale-ok |
 | shared-memory-budget | memory oom semaphore bytes concurrent-jobs allocation | limit:memory-budget |
