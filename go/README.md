@@ -26,6 +26,7 @@ A trial has worked in one place, or is being tried out. If none of these is your
 | A list comes in pages, and half of it can pass for the whole, or the reading never ends | in-pieces | [Pages as a sequence](guide/pages-as-a-sequence.md) |
 | Every API fails in its own way, and whoever calls it only gets text or a status | refused source-fails | [Failures by kind](guide/failures-by-kind.md) |
 | "Too many requests" can mean slow down or come back tomorrow | limit refused | [Throttled or spent](guide/throttled-or-spent.md) |
+| A client makes a second call on its own, such as renewing a login, and its failure passes for an answer to the first | refused source-fails | [Call within a call](guide/call-within-a-call.md) (trial) |
 | A failure may pass if repeated, but the client doesn't know whether repeating is safe or wanted | source-fails lost-or-twice | [Injected retry](guide/injected-retry.md) (trial) |
 | Another system answers "started" and has the result minutes or hours later | takes-long | [Remote job](guide/remote-job.md) |
 | The answer to a request that starts expensive work gets lost, and trying again starts it twice | lost-or-twice source-fails crash | [Submit once](guide/submit-once.md) |
@@ -74,6 +75,7 @@ Classifying tags map everyday symptoms to patterns for weighted fuzzy search (`s
 | pages-as-a-sequence | pagination cursor iterator next-page stalled-page list | paging:cursor-seq |
 | failures-by-kind | error-classification error-mapping sentinel http-status status-code api-error client-errors transport timeout no-answer | errors:typed-kind |
 | throttled-or-spent | 429 retry-after quota rate-limit backoff budget-exhausted | limit:rate-vs-quota |
+| call-within-a-call | nested-call inner-call composition token-refresh error-mapping misleading-error | errors:inner-call |
 | injected-retry | retry backoff transient-error 503 timeout http-client | side-effect:safe-to-repeat |
 | remote-job | async-job polling long-running status-check job-id | side-effect:async-poll |
 | submit-once | idempotency idempotency-key duplicate double-charge 504 timeout outbox lost-answer | side-effect:irreversible |

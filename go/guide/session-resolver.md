@@ -39,3 +39,9 @@ return u.exchange(ctx, stored.RefreshToken)
 | Did the refused request do nothing? | sending it again could do it twice |
 | Does a refresh retire the old refresh token, and at once? | a lost answer then locks the user out, and processes need the lock |
 | Does a new token end the ones before it? | then processes that each fetch their own keep throwing each other out |
+
+## Constraints
+
+| If | Then |
+|---|---|
+| a failed renewal comes back as the error of the call that needed it | [Call within a call](call-within-a-call.md) (trial) |

@@ -70,8 +70,6 @@ var ErrTooLarge = fmt.Errorf("result too large: %w", apierror.ErrRejected)
 | unknown taken for no | give what the client can't place the kind `ErrUnknown`, with the API's words or the error behind it | `redirected instead of answered`, `answer of another shape` |
 | outage taken for a refusal | give an API in trouble `ErrUnavailable`, and silence `ErrNoAnswer` | `API in trouble`, `API never answers` |
 
-A call made on the way, such as renewing a login, can fail too. Its kind is kept where it holds for the outer call as well, such as `ErrUnavailable`; the others become `ErrUnknown`, so that a missing token endpoint isn't read as a missing record (`TestClients_ForUser_ExchangeFails`).
-
 ## Ask first
 
 | Question | Why it matters |
@@ -84,3 +82,4 @@ A call made on the way, such as renewing a login, can fail too. Its kind is kept
 | If | Then |
 |---|---|
 | the API has more than one limit | [Throttled or spent](throttled-or-spent.md) |
+| the client makes another call on its own to finish this one, such as renewing a login | [Call within a call](call-within-a-call.md) (trial) |
