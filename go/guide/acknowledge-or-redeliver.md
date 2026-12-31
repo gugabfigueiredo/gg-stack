@@ -4,7 +4,7 @@
 
 - **Problem.** A queue gives a message back until somebody acknowledges it. Acknowledge every failure and work gets lost; acknowledge none and one unreadable message comes back forever, ahead of the good ones.
 - **Fits** consumers of a queue that redelivers. Not a stream read by position, where one message holds up all that follow: that is saving progress after the work.
-- **Costs** a handler that must bear seeing a message twice, and a place for the messages set aside that somebody looks at.
+- **Costs** a handler that must bear seeing a message twice ([Take in once](take-in-once.md)), and a place for the messages set aside that somebody looks at.
 
 **The handler's error decides, in one place.** A failure that would repeat is marked permanent and set aside at once; any other comes back until its attempts run out. A handler cut off by a shutdown says nothing about the message.
 [worker/internal/delivery/delivery.go:42](../worker/internal/delivery/delivery.go#L42)

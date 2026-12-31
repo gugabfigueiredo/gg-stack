@@ -3,8 +3,8 @@
 *Trial, not proven yet: nothing uses it.*
 
 - **Problem.** We change our data and must tell another system. A crash between the two leaves a change nobody hears about, or news of a change that was never saved.
-- **Fits** a message that must arrive, about a change in a database with transactions. When it may get lost, send it after the change and log a failure. A workflow engine that runs the steps can send it.
-- **Costs** a table, a sender beside the program, a delay, and a receiver that has to recognise a repeat.
+- **Fits** a message that must arrive, about a change in a database with transactions. When it may get lost, send it after the change. A workflow engine can send it too.
+- **Costs** a table, a sender beside the program, a delay, and a receiver that has to [recognise a repeat](take-in-once.md).
 
 **Save the message in the transaction that saves the change.** A change that touched no row owes nothing. The message gets its id here, so every sending carries the same one.
 [patterns/owed/owed_example_test.go:51](../patterns/owed/owed_example_test.go#L51)
@@ -60,9 +60,9 @@ const q = `SELECT id, body FROM owed WHERE state = 'waiting' ORDER BY turn LIMIT
 
 | Outcome | Means | Do |
 |---|---|---|
-| `Sent` | the receiver has it | delete it once the change can no longer be tried again |
-| `Waiting` | no usable answer; it may have arrived | run again; tell a person when the oldest `saved` in the table is too old |
-| `SetAside` | refused for good, kept with the reason | a person looks; to send it again, set it to waiting, same id |
+| `Sent` | the receiver has it | delete it once the change can't be tried again |
+| `Waiting` | no usable answer; may have arrived | run again; tell a person when the oldest `saved` in the table is too old |
+| `SetAside` | refused for good, with the reason | a person looks, then sets it to waiting; a new id if the receiver keeps refusals |
 | `err` | our store failed, or we are stopping | run again; what wasn't settled is still there |
 
 ## Yours to decide
