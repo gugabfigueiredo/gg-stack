@@ -19,7 +19,6 @@ func TestStarter_Start(t *testing.T) {
 		name            string
 		jobs            *JobsFake
 		again           func(int, Status) bool
-		matches         func(Status) bool
 		expectedOutput  string
 		expectedStarted []string
 		expectedError   error
@@ -88,23 +87,11 @@ func TestStarter_Start(t *testing.T) {
 			again:         upTo(3),
 			expectedError: errors.New("job copy-1: unknown state 0"),
 		},
-		{
-			name:           "existing job matches our work - should return that one",
-			jobs:           &JobsFake{Jobs: map[string]Status{"copy-1": {State: Running, Reason: "ours"}}},
-			matches:        func(st Status) bool { return st.Reason == "ours" },
-			expectedOutput: "copy-1",
-		},
-		{
-			name:          "existing job belongs to someone else - should return ErrIDCollision and start nothing",
-			jobs:          &JobsFake{Jobs: map[string]Status{"copy-1": {State: Done, Reason: "other"}}},
-			matches:       func(st Status) bool { return st.Reason == "ours" },
-			expectedError: fmt.Errorf("job copy-1: %w", ErrIDCollision),
-		},
 	}
 
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
-			starter := Starter{Submit: tc.jobs.Submit, Check: tc.jobs.Check, Again: tc.again, Matches: tc.matches}
+			starter := Starter{Submit: tc.jobs.Submit, Check: tc.jobs.Check, Again: tc.again}
 			output, err := starter.Start(context.Background(), "copy")
 			if tc.expectedError != nil {
 				assert.EqualError(t, err, tc.expectedError.Error())
@@ -113,6 +100,38 @@ func TestStarter_Start(t *testing.T) {
 			}
 			assert.Equal(t, tc.expectedOutput, output)
 			assert.Equal(t, tc.expectedStarted, tc.jobs.Started)
+		})
+	}
+}
+
+func TestStarter_Start_JobTurnedDown(t *testing.T) {
+	errUnexpected := errors.New("not the job we sent")
+	tt := []struct {
+		name  string
+		state State
+	}{
+		{name: "job is running - should return the caller's error and start nothing", state: Running},
+		{name: "job is done - should return the caller's error and start nothing", state: Done},
+		{name: "job failed, another try allowed - should return the caller's error and start nothing", state: Failed},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			jobs := &JobsFake{Jobs: map[string]Status{"copy-1": {State: Failed}, "copy-2": {State: tc.state}}}
+			check := func(ctx context.Context, id string) (Status, error) {
+				status, err := jobs.Check(ctx, id)
+				if id == "copy-2" {
+					err = errUnexpected
+				}
+				return status, err
+			}
+			again := func(int, Status) bool { return true }
+
+			output, err := Starter{Submit: jobs.Submit, Check: check, Again: again}.Start(context.Background(), "copy")
+			assert.ErrorIs(t, err, errUnexpected)
+			assert.EqualError(t, err, "check job copy-2: not the job we sent")
+			assert.Empty(t, output)
+			assert.Empty(t, jobs.Started)
 		})
 	}
 }

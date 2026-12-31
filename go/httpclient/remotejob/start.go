@@ -8,16 +8,14 @@ import (
 
 // ErrExists means the API already has a job with this id.
 var ErrExists = errors.New("remote job exists")
-var ErrIDCollision = errors.New("remote job belongs to different work")
 var ErrOutcomeUnknown = errors.New("remote job retention window expired")
 
 // Starter starts a job on an API that lets the caller choose its id and turns down one it knows.
-// Again decides whether a job that failed on that try gets another; Matches checks that a taken id is ours.
+// Check may turn down the job that holds an id by returning an error; Again decides whether a failed one gets another try.
 type Starter struct {
-	Submit  func(ctx context.Context, id string) error
-	Check   func(ctx context.Context, id string) (Status, error)
-	Again   func(try int, failed Status) bool
-	Matches func(existing Status) bool
+	Submit func(ctx context.Context, id string) error
+	Check  func(ctx context.Context, id string) (Status, error)
+	Again  func(try int, failed Status) bool
 }
 
 // Start returns the id of the one job that does operation, which may have been running or done already.
@@ -40,9 +38,6 @@ func (s Starter) Start(ctx context.Context, operation string) (string, error) {
 		}
 		switch status.State {
 		case Running, Done:
-			if s.Matches != nil && !s.Matches(status) {
-				return "", fmt.Errorf("job %s: %w", id, ErrIDCollision)
-			}
 			return id, nil
 		case Failed:
 			if s.Again == nil || !s.Again(try, status) {

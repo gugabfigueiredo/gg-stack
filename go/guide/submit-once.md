@@ -7,20 +7,17 @@
 - **Costs** a name that every retry can work out again, and a check for each earlier try that failed.
 
 **The id names the work, not the attempt.** It is built from what the work is about, so a retry, a restart or a second process arrives at the same one. A random id or the time of the call gives the protection away.
-[httpclient/remotejob/start.go:27](../httpclient/remotejob/start.go#L27)
+[httpclient/remotejob/start.go:25](../httpclient/remotejob/start.go#L25)
 ```go
 id := fmt.Sprintf("%s-%d", operation, try)
 err := s.Submit(ctx, id)
 ```
 
-**An id that is taken is an answer only when it matches our work.** When the namespace can be shared, verify the existing job matches before adopting it; on mismatch, fail closed with `ErrIDCollision`. Only a job known to have failed makes room for the next id, and only when the injected decision says another try can help.
-[httpclient/remotejob/start.go:41](../httpclient/remotejob/start.go#L41)
+**An id that is taken isn't a failed start.** Look at the job that holds it before doing anything else. Only a job known to have failed makes room for the next id, and only when `Again` allows it. A lost answer or a failed check proves nothing, so neither starts new work.
+[httpclient/remotejob/start.go:39](../httpclient/remotejob/start.go#L39)
 ```go
 switch status.State {
 case Running, Done:
-	if s.Matches != nil && !s.Matches(status) {
-		return "", fmt.Errorf("job %s: %w", id, ErrIDCollision)
-	}
 	return id, nil
 case Failed:
 	if s.Again == nil || !s.Again(try, status) {
@@ -46,7 +43,7 @@ if s.retention > 0 && s.currentTime().Sub(s.next.createdAt) > s.retention {
 |---|---|
 | Does it take an id from us, and what does it do with one it has seen? | it may refuse it, answer with the first job, or start a second one |
 | How long does it remember an id? | after that the same id starts the work again |
-| Can the same id come from anyone else? | then a taken id may be somebody else's job |
+| Can other work get the same id? | then a taken id may hold a job we didn't expect |
 | What does "not found" mean, and when? | never arrived, not visible yet, or forgotten |
 | Which refusals prove that nothing was started? | only those free the work for another id |
 | Is "failed" final, and can part of the work have been done? | a new id would do that part twice |
@@ -66,13 +63,13 @@ if s.retention > 0 && s.currentTime().Sub(s.next.createdAt) > s.retention {
 |---|---|---|
 | `id` | the one job that does this work, from this try or an earlier one; it may be done | save it, then wait for the job or fetch its result |
 | `ErrFailed` | the job ended without a result, and `Again` allows no more | quarantine for inspection or splitting; never put back into waiting for automatic retry |
-| `ErrIDCollision` | a job with this id exists but does not match our work | stop and escalate; neither adopt it nor mint a new id |
 | `ErrOutcomeUnknown` | the idempotency retention window passed before the outcome was known | freeze and escalate; retrying now could run the work twice |
-| `err` | refused, answer lost, or the check failed; a job may be running | call `Start` again later with the same name while within retention |
+| `err` | refused, answer lost, or the check failed; a job may be running | your own error from `Check`: yours to decide. Any other: call `Start` again later with the same name while within retention |
 
 ## Yours to decide
 
 - **What names the work.** Two requests for the same work must get the same name, and work that is wanted again, such as today's run, a different one.
+- **Whether to use the job that holds a taken id**, and how to tell. To turn it down, return an error of your own from `Check`. It is asked only when `Submit` returns `ErrExists`.
 - **Which failures deserve another try**, and how many: that is `Again`.
 - **When to stop after a refusal.** One that is known to start nothing and won't pass later: put the work back and give a person the reason. A timeout isn't a refusal.
 - **What the project has already.** Keep its own states and ids if they name the work. Nothing has to call `Start`.
