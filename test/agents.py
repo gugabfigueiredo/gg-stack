@@ -33,7 +33,7 @@ def claude_answer(body):
     asks = any(t.get('name') == 'Write' for t in body.get('tools', [])) and 'tool_result' not in json.dumps(body['messages'])
     if asks:
         block = {'type': 'tool_use', 'id': 'toolu_1', 'name': 'Write', 'input': {}}
-        given = {'file_path': os.path.join(WORK, 'new.go'), 'content': 'package a\n'}
+        given = {'file_path': os.path.join(WORK, 'new.txt'), 'content': 'a\n'}
         delta = {'type': 'input_json_delta', 'partial_json': json.dumps(given)}
     else:
         block, delta = {'type': 'text', 'text': ''}, {'type': 'text_delta', 'text': 'done'}
