@@ -1,6 +1,6 @@
 # Throttled or spent
 
-*Valid.*
+*Valid.* Specializes [Failures by kind](failures-by-kind.md) for an API with more than one limit.
 
 - **Problem.** An API says "too many requests" both when you go too fast and when the day's allowance is gone. Waiting a second for the second one fails all day; stopping for a day over the first one throws the day away.
 - **Fits** an API with more than one limit. With a single one, its wait is all you need.
@@ -16,6 +16,13 @@ case resp.Header.Get("X-Limit") == "daily":
 }
 return apierror.ErrThrottled
 ```
+
+## What goes wrong
+
+| Failure | Here | Shown by |
+|---|---|---|
+| unknown taken for no | "too many requests" without a mark we know counts as throttled, the kind that passes by itself | `429 with a mark nobody knows` |
+| outage taken for a refusal | an API in trouble is neither: it gets neither kind | `API in trouble` |
 
 ## Ask first
 

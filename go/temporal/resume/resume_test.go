@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/testsuite"
 )
 
@@ -19,11 +21,13 @@ func TestRun(t *testing.T) {
 		expectedOutput     int
 		expectedError      string
 		expectedCalledWith []int
+		expectedRecorded   []int
 	}{
 		{
 			name:               "first attempt - should start from the input",
 			expectedOutput:     3,
 			expectedCalledWith: []int{0, 1, 2},
+			expectedRecorded:   []int{1},
 		},
 		{
 			name:               "earlier attempt got halfway - should go on from its heartbeat",
@@ -32,16 +36,18 @@ func TestRun(t *testing.T) {
 			expectedCalledWith: []int{2},
 		},
 		{
-			name:               "a step fails - should return the error and no progress",
-			failAt:             2,
-			expectedError:      "step 2 failed",
-			expectedCalledWith: []int{0, 1, 2},
+			name:               "a step fails - should return the error, record nothing for it and start no other",
+			heartbeat:          1,
+			failAt:             1,
+			expectedError:      "step failed",
+			expectedCalledWith: []int{1},
 		},
 		{
 			name:               "cancelled during a step - should start no other",
 			cancelAt:           1,
 			expectedError:      "canceled",
 			expectedCalledWith: []int{0, 1},
+			expectedRecorded:   []int{1, 2},
 		},
 		{
 			name:          "unreadable heartbeat - should fail rather than start over",
@@ -59,7 +65,7 @@ func TestRun(t *testing.T) {
 				return Run(ctx, 0, func(_ context.Context, progress int) (int, bool, error) {
 					calledWith = append(calledWith, progress)
 					if tc.failAt > 0 && progress == tc.failAt {
-						return progress, false, errors.New("step 2 failed")
+						return progress + 1, progress < 2, errors.New("step failed")
 					}
 					if tc.cancelAt > 0 && progress == tc.cancelAt {
 						cancel()
@@ -71,6 +77,12 @@ func TestRun(t *testing.T) {
 			var suite testsuite.WorkflowTestSuite
 			env := suite.NewTestActivityEnvironment()
 			env.RegisterActivity(countToThree)
+			var recorded []int
+			env.SetOnActivityHeartbeatListener(func(_ *activity.Info, details converter.EncodedValues) {
+				var progress int
+				require.NoError(t, details.Get(&progress))
+				recorded = append(recorded, progress)
+			})
 			if tc.heartbeat != nil {
 				env.SetHeartbeatDetails(tc.heartbeat)
 			}
@@ -86,6 +98,7 @@ func TestRun(t *testing.T) {
 			}
 			assert.Equal(t, tc.expectedOutput, output)
 			assert.Equal(t, tc.expectedCalledWith, calledWith)
+			assert.Equal(t, tc.expectedRecorded, recorded)
 		})
 	}
 }

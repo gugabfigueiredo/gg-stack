@@ -30,6 +30,7 @@ A pattern is a complete solution for a problem that has been solved. It is writt
 - **How another system behaves is a question until something answers it.** A pattern lists the questions its problem brings under "Ask first", each with what depends on the answer; it never states the answer. The system at hand may raise more. One that stays open isn't filled in silently.
 - **A constraint that changes the solution leads to a pattern that specializes this one.** One that changes a value is under "Yours to decide".
 - **A pattern made of others points to them** and holds only what they can't know: their order, what passes between them, and what happens when one fails halfway.
+- **Where a general pattern has "What goes wrong", a pattern that specializes it says how it treats each failure named there**, under the same names. Match a new bug to one of these names first. If it fits, the missing test belongs there; if not, it may be a new failure, and is not yet a new pattern.
 - **What a new constraint breaks gets a specialization; what was wrong is changed for everyone.**
 
 ## When gg-stack has no answer
@@ -160,12 +161,10 @@ if resp.StatusCode/100 != 2 {
 ```
 
 **Except where credentials travel: there the error carries the status alone.** A token endpoint can echo what it was sent, and errors end up in logs.
-[httpclient/remoteapi/client.go:103](httpclient/remoteapi/client.go#L103)
+[httpclient/remoteapi/client.go:104](httpclient/remoteapi/client.go#L104)
 ```go
-case resp.StatusCode/100 != 2:
-	// WHY: token endpoints can echo the credentials they were sent, and errors end up in logs.
-	return Token{}, fmt.Errorf("remoteapi: exchange token: status %d", resp.StatusCode)
-}
+// WHY: token endpoints can echo the credentials they were sent, and errors end up in logs.
+return Token{}, fmt.Errorf("remoteapi: exchange token: status %d", resp.StatusCode)
 ```
 
 ## Handling failure

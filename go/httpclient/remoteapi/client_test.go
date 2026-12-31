@@ -35,8 +35,24 @@ func TestClient_Exchange(t *testing.T) {
 		{
 			name:          "grant refused - should return ErrGrantRefused",
 			status:        http.StatusBadRequest,
-			body:          `{"error":"unknown token r1"}`,
+			body:          `{"code":"invalid_grant","message":"unknown token r1"}`,
 			expectedError: ErrGrantRefused,
+		},
+		{
+			name:          "refused for another reason - should not say the grant was refused",
+			status:        http.StatusBadRequest,
+			body:          `{"code":"malformed_request","message":"bad body"}`,
+			expectedError: errors.New("remoteapi: exchange token: status 400"),
+		},
+		{
+			name:          "too many exchanges - should not say the grant was refused",
+			status:        http.StatusTooManyRequests,
+			expectedError: errors.New("remoteapi: exchange token: status 429"),
+		},
+		{
+			name:          "token endpoint down - should not say the grant was refused",
+			status:        http.StatusServiceUnavailable,
+			expectedError: errors.New("remoteapi: exchange token: status 503"),
 		},
 		{
 			name:          "server echoes the credentials - should leave them out of the error",
@@ -136,6 +152,11 @@ func TestClient_Items_Refused(t *testing.T) {
 			response:      response{status: http.StatusForbidden, body: `{"code":"missing_scope","message":"needs read"}`},
 			classify:      func(*apierror.Error) error { return errOurs },
 			expectedError: &apierror.Error{Status: http.StatusForbidden, Code: "missing_scope", Message: "needs read", Kind: errOurs},
+		},
+		{
+			name:          "API in trouble - should get no kind",
+			response:      response{status: http.StatusServiceUnavailable, body: "try later"},
+			expectedError: &apierror.Error{Status: http.StatusServiceUnavailable, Message: "try later"},
 		},
 		{
 			name:          "too many requests at once - should be throttled with the wait",
@@ -412,6 +433,13 @@ func TestThrottled(t *testing.T) {
 		{
 			name:           "429 without a wait - should return the default",
 			status:         http.StatusTooManyRequests,
+			expectedWait:   defaultWait,
+			expectedOutput: true,
+		},
+		{
+			name:           "429 with a mark nobody knows - should be throttled",
+			status:         http.StatusTooManyRequests,
+			header:         http.Header{"X-Limit": {"weekly"}},
 			expectedWait:   defaultWait,
 			expectedOutput: true,
 		},

@@ -302,6 +302,7 @@ func (p *RemoteFake) exchange(w http.ResponseWriter, r *http.Request) {
 	p.Exchanged = append(p.Exchanged, req.RefreshToken)
 	if req.RefreshToken != p.Refresh {
 		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"code":"invalid_grant"}`)
 		return
 	}
 	p.Access, p.Refresh = "a2", "r2"

@@ -97,10 +97,10 @@ func (c *Client) Exchange(ctx context.Context, refreshToken string) (Token, erro
 	}
 	defer resp.Body.Close()
 
-	switch {
-	case resp.StatusCode == http.StatusBadRequest:
-		return Token{}, ErrGrantRefused
-	case resp.StatusCode/100 != 2:
+	if resp.StatusCode/100 != 2 {
+		if apierror.Read(resp, parseRefusal, c.now()).Code == "invalid_grant" {
+			return Token{}, ErrGrantRefused
+		}
 		// WHY: token endpoints can echo the credentials they were sent, and errors end up in logs.
 		return Token{}, fmt.Errorf("remoteapi: exchange token: status %d", resp.StatusCode)
 	}

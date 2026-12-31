@@ -26,6 +26,12 @@ A pattern that says Specializes [Another](another.md) under its title has to be
 linked from that one's Constraints. One that is composed lists at least two
 patterns under Made of. Neither relation may lead back to where it started.
 
+Every row under What goes wrong has the form | failure | rule | `test`, `test` |. A
+test is a Test function, or the part of a case's name before " - should" that only one
+case has, on one line with name:, in the packages of code the pattern quotes. A failure that can't occur has
+the rule "Can't happen: why" and - for a test. A pattern that specializes another names every failure
+that one names.
+
 Every row under Ask first is a question with what depends on it:
 | Question? | why it matters |.
 EOF
@@ -180,6 +186,76 @@ if ! pairs=$(relations); then
   bad=1
 elif ! tsort <<<"$pairs" >/dev/null 2>&1; then
   echo "check-guide: patterns that specialize or contain each other in a circle" >&2
+  bad=1
+fi
+
+failures() {
+  awk -v H="$(printf '\043')" '
+    function fail(msg) { print "check-guide: " msg > "/dev/stderr"; bad = 1 }
+    function settle() { if (rows && rows < 4) fail(file ": What goes wrong names no failure") }
+    FNR == 1 { settle(); file = FILENAME; sub(/^guide\//, "", file); section = ""; rows = 0; files[++n] = file }
+    $0 ~ "^" H H " " { section = substr($0, 4); if (section == "What goes wrong") rows = 1 }
+    tolower($0) ~ "^ *" H "+ *what goes wrong" && $0 != H H " What goes wrong" { fail(file ": write the heading as " H H " What goes wrong") }
+    /^```/ { fenced = !fenced }
+    section == "What goes wrong" && !fenced && /[|]/ && !/^[|]/ { fail(file ": another form: " $0) }
+    {
+      count = gsub(/[Ss]pecializes \[/, "&")
+      if (count > 1 || (count && (FNR != 3 || !/^\*(Valid|Trial)[^*]*\* Specializes \[[^]]+\]\([a-z0-9-]+\.md\)/))) fail(file ": Specializes one pattern, right after the status")
+    }
+    FNR == 3 && match($0, /Specializes \[[^]]+\]\([a-z0-9-]+\.md\)/) {
+      link = substr($0, RSTART, RLENGTH); sub(/^.*\(/, "", link); sub(/\)$/, "", link); general[file] = link
+    }
+    /^\[[^]]+\]\(\.\.\/[^)]+\.go/ {
+      dir = $0; sub(/^.*\(\.\.\//, "", dir); sub(/\/[^\/]*$/, "", dir)
+      if (!index(" " dirs[file] " ", " " dir " ")) dirs[file] = dirs[file] " " dir
+    }
+    section == "What goes wrong" && /^\|/ && ++rows > 3 {
+      split($0, cell, / *\| */)
+      if ($0 !~ /^\| [a-z][^|]* \| [^|]+ \| (`[^`|]+`(, `[^`|]+`)*|-) \|$/ || (cell[4] == "-") != (cell[3] ~ /^Can\047t happen: ./)) {
+        fail(file ": another form: " $0); next
+      }
+      if (named[file, cell[2]]++) fail(file ": names \"" cell[2] "\" twice")
+      names[file] = names[file] "|" cell[2]
+      count = split(cell[4], one, "`")
+      for (i = 2; i <= count; i += 2) tests[++t] = file "|" one[i]
+    }
+    END {
+      settle()
+      for (i = 1; i <= n; i++) {
+        file = files[i]
+        if (!(file in general)) continue
+        count = split(substr(names[general[file]], 2), name, "|")
+        for (k = 1; k <= count; k++)
+          if (!named[file, name[k]]) fail(file " specializes " general[file] " and doesn\047t say what it does about \"" name[k] "\"")
+      }
+      for (i = 1; i <= t; i++) { split(tests[i], part, "|"); print tests[i] "|" dirs[part[1]] }
+      exit bad
+    }
+  ' guide/*.md
+}
+shown() {
+  local file name dirs dir found ok=0
+  while IFS='|' read -r file name dirs; do
+    found=0
+    for dir in $dirs; do
+      found=$((found + $(cat "$dir"/*_test.go 2>/dev/null | grep -v '^[[:space:]]*//' | awk -v name="$name" '
+        index($0, "name:") && index($0, "\"" name " - should ") { n++ }
+        name ~ /^Test/ && index($0, "func " name "(") == 1 { n++ }
+        END { print n + 0 }')))
+    done
+    [[ "$found" -ne 1 ]] || continue
+    if [[ "$found" -eq 0 ]]; then
+      echo "check-guide: $file: no test \"$name\" beside the code it quotes" >&2
+    else
+      echo "check-guide: $file: $found tests are called \"$name\"; give the one meant a name of its own" >&2
+    fi
+    ok=1
+  done
+  return "$ok"
+}
+if ! named=$(failures); then
+  bad=1
+elif [[ -n "$named" ]] && ! shown <<<"$named"; then
   bad=1
 fi
 

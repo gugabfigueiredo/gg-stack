@@ -6,14 +6,14 @@
 - **Fits** work that does harm when it is done twice: money, messages, hours of computing.
 - **Costs** a name that every retry can work out again, and a check for each earlier try that failed.
 
-**The id names the work, not the attempt.** It is built from what the work is about, so a retry, a restart or a second process arrives at the same one. A random id or the time of the call gives the protection away.
+**The id names the work, not the attempt.** It is built from what the work is about, so a retry, a restart or a second process arrives at the same one.
 [httpclient/remotejob/start.go:25](../httpclient/remotejob/start.go#L25)
 ```go
 id := fmt.Sprintf("%s-%d", operation, try)
 err := s.Submit(ctx, id)
 ```
 
-**An id that is taken isn't a failed start.** Look at the job that holds it before doing anything else. Only a job known to have failed makes room for the next id, and only when `Again` allows it. A lost answer or a failed check proves nothing, so neither starts new work.
+**An id that is taken isn't a failed start.** Only a job known to have failed makes room for the next id, and only when `Again` allows it.
 [httpclient/remotejob/start.go:39](../httpclient/remotejob/start.go#L39)
 ```go
 switch status.State {
@@ -36,6 +36,14 @@ if s.retention > 0 && s.currentTime().Sub(s.next.createdAt) > s.retention {
 	return remotejob.ErrOutcomeUnknown
 }
 ```
+
+## What goes wrong
+
+| Failure | Rule | Shown by |
+|---|---|---|
+| lost answer taken for no | no new id; the same one again, but only while the API still remembers it | `TestStarter_Start_AnswerLost` |
+| id a retry can't find again | never random or the time of the call, unless saved before the first call | `still running from an earlier call` |
+| id collision | look at the job that holds the id first; if it isn't one to use, stop | `TestStarter_Start_JobTurnedDown` |
 
 ## Ask first
 

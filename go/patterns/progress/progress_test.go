@@ -85,6 +85,46 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestRun_Hole(t *testing.T) {
+	store := &StoreStub{}
+	var applied []string
+	err := Run(t.Context(), store, func(_ context.Context, position int) (Batch[string, int], error) {
+		if position == 0 {
+			return Batch[string, int]{Items: []string{"a"}, Next: 1}, nil
+		}
+		return Batch[string, int]{Items: []string{"b"}, Next: 2, Last: true}, nil
+	}, func(_ context.Context, items []string) error {
+		if items[0] == "a" {
+			return errors.New("a refused")
+		}
+		applied = append(applied, items...)
+		return nil
+	})
+
+	require.EqualError(t, err, "apply after 0: a refused")
+	assert.Empty(t, applied)
+	assert.Empty(t, store.SaveCalledWith)
+}
+
+func TestRun_SourceGrows(t *testing.T) {
+	store := &StoreStub{}
+	source := []string{"a"}
+	var applied []string
+	err := Run(t.Context(), store, func(_ context.Context, position int) (Batch[string, int], error) {
+		return Batch[string, int]{Items: source[position:], Next: len(source), Last: position > 0}, nil
+	}, func(_ context.Context, items []string) error {
+		applied = append(applied, items...)
+		if len(source) == 1 {
+			source = append(source, "b")
+		}
+		return nil
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b"}, applied)
+	assert.Equal(t, []int{1, 2}, store.SaveCalledWith)
+}
+
 type StoreStub struct {
 	Store[int]
 
