@@ -66,6 +66,18 @@ func TestSplit(t *testing.T) {
 	}
 }
 
+func TestSplit_LocalTimes(t *testing.T) {
+	ahead := time.FixedZone("ahead", 2*60*60)
+	from, to := time.Date(2026, 3, 29, 2, 0, 0, 0, ahead), time.Date(2026, 3, 30, 14, 0, 0, 0, ahead)
+
+	midnight := time.Date(2026, 3, 30, 0, 0, 0, 0, time.UTC)
+	expected := []Window{
+		{time.Date(2026, 3, 29, 0, 0, 0, 0, time.UTC), midnight},
+		{midnight, time.Date(2026, 3, 30, 12, 0, 0, 0, time.UTC)},
+	}
+	assert.Equal(t, expected, slices.Collect(Split(from, to, 24*time.Hour)))
+}
+
 func TestSplit_ConsumerStops(t *testing.T) {
 	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	seen := 0
@@ -74,6 +86,15 @@ func TestSplit_ConsumerStops(t *testing.T) {
 		break
 	}
 	assert.Equal(t, 1, seen)
+}
+
+func TestWindow_Halve_LocalTimes(t *testing.T) {
+	ahead := time.FixedZone("ahead", 2*60*60)
+	at := func(hour int) time.Time { return time.Date(2026, 3, 29, hour, 0, 0, 0, time.UTC) }
+
+	first, second, ok := Window{at(0).In(ahead), at(4).In(ahead)}.Halve(time.Hour)
+	assert.True(t, ok)
+	assert.Equal(t, []Window{{at(0), at(2)}, {at(2), at(4)}}, []Window{first, second})
 }
 
 func TestWindow_Halve(t *testing.T) {

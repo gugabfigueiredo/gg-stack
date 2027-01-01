@@ -10,7 +10,7 @@ import (
 
 const defaultBatch = 100
 
-// Window is what a run asks the source for: all that changed between From and To, both included.
+// Window is what a run asks the source for: all that changed between From and To, both included and in UTC.
 type Window struct {
 	From time.Time
 	To   time.Time
@@ -56,7 +56,7 @@ func (r Reader[T]) Run(ctx context.Context, end time.Time) (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("load mark: %w", err)
 	}
-	from := r.Start
+	from, mark, end := r.Start.UTC(), mark.UTC(), end.UTC()
 	if !mark.IsZero() {
 		from = mark.Add(-r.Overlap)
 	}
@@ -118,7 +118,7 @@ func (r Reader[T]) storeAll(ctx context.Context, w Window, report *Report) (newe
 			return newest, fmt.Errorf("read since %v: %w", w.From, err)
 		}
 		if changed := r.Changed(item); changed.After(newest) {
-			newest = changed
+			newest = changed.UTC()
 		}
 		if batch = append(batch, item); len(batch) == size {
 			if err := store(); err != nil {

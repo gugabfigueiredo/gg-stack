@@ -257,6 +257,31 @@ func TestReader_Run_DefaultBatch(t *testing.T) {
 	assert.Equal(t, []int{100, 50}, sizes)
 }
 
+func TestReader_Run_LocalTimes(t *testing.T) {
+	ahead := time.FixedZone("ahead", 2*60*60)
+	for _, loaded := range []time.Time{{}, at(10).In(ahead)} {
+		mark := &MarkStub{LoadOutput: loaded}
+		var windows []Window
+		reader := Reader[time.Time]{
+			Mark:    mark,
+			Start:   at(8).In(ahead),
+			Overlap: 2 * time.Hour,
+			Changed: func(item time.Time) time.Time { return item },
+			Read: func(_ context.Context, w Window) iter.Seq2[time.Time, error] {
+				windows = append(windows, w)
+				return func(yield func(time.Time, error) bool) { yield(at(12).In(ahead), nil) }
+			},
+			Store: func(context.Context, []time.Time) error { return nil },
+		}
+
+		output, err := reader.Run(t.Context(), at(20).In(ahead))
+		require.NoError(t, err)
+		assert.Equal(t, Report{Stored: 1, Mark: at(12)}, output)
+		assert.Equal(t, []Window{{From: at(8), To: at(20)}}, windows)
+		assert.Equal(t, []time.Time{at(12)}, mark.SaveCalledWith)
+	}
+}
+
 func TestReader_Run_NoStart(t *testing.T) {
 	_, err := Reader[time.Time]{Mark: &MarkStub{}, Overlap: time.Hour}.Run(t.Context(), at(20))
 	require.ErrorContains(t, err, "start is missing")

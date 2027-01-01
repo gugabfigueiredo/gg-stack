@@ -22,7 +22,8 @@ if !ok {
 **Stop at the finest difference the API can see.** Below it both halves ask for the same thing again. The piece that can't be cut is named in the error, because somebody has to look at it.
 [httpclient/timewindow/timewindow.go:17](../httpclient/timewindow/timewindow.go#L17)
 ```go
-half := (w.To.Sub(w.From) / 2).Truncate(step)
+from, to := w.From.UTC(), w.To.UTC()
+half := (to.Sub(from) / 2).Truncate(step)
 if half <= 0 {
 	return Window{}, Window{}, false
 }

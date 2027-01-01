@@ -331,6 +331,7 @@ func TestNewClient_Defaults(t *testing.T) {
 }
 
 func TestClient_StartExport(t *testing.T) {
+	ahead := time.FixedZone("ahead", 2*60*60)
 	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	const expectedRequest = `PUT /exports/a%2Fb {"from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z"}`
 
@@ -367,7 +368,7 @@ func TestClient_StartExport(t *testing.T) {
 			defer srv.Close()
 
 			err := NewClient(Options{BaseURL: srv.URL}).
-				StartExport(context.Background(), "a/b", timewindow.Window{From: from, To: from.AddDate(0, 0, 1)})
+				StartExport(context.Background(), "a/b", timewindow.Window{From: from.In(ahead), To: from.AddDate(0, 0, 1).In(ahead)})
 			if tc.expectedError != nil {
 				assert.EqualError(t, err, tc.expectedError.Error())
 			} else {

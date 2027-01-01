@@ -56,7 +56,7 @@ WHERE excluded.changed >= results.changed`
 | Question | Why it matters |
 |---|---|
 | How long after its change can an item show up at the source? | that is the overlap; what comes later is missed |
-| How fine are its times, in which zone, and do its clocks agree? | the largest difference is added to the overlap |
+| How fine are its times, and do its clocks agree? | the largest difference is added to the overlap. Zones play no part: windows, marks and what `Changed` returns are UTC, made so by the source's client |
 | Does it filter by when an item changed, or by when it happened? | a correction keeps the time it happened, and is never seen |
 | Does it say so when it cuts an answer short? | the rest is taken for read, and is lost |
 | Do its pages shift when an item changes while we read? | the one that moves up is skipped |

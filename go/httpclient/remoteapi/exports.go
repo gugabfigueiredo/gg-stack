@@ -20,7 +20,7 @@ const MaxExportRange = 30 * 24 * time.Hour
 // StartExport asks for the items changed within a window, as an export with the given id.
 // It returns remotejob.ErrExists for an id the API knows, whatever became of that export.
 func (c *Client) StartExport(ctx context.Context, id string, w timewindow.Window) error {
-	err := c.call(ctx, http.MethodPut, exportPath(id), map[string]time.Time{"from": w.From, "to": w.To}, &struct{}{})
+	err := c.call(ctx, http.MethodPut, exportPath(id), map[string]time.Time{"from": w.From.UTC(), "to": w.To.UTC()}, &struct{}{})
 	if refusal, ok := errors.AsType[*apierror.Error](err); ok && refusal.Kind == apierror.ErrRejected && refusal.Status == http.StatusConflict {
 		return fmt.Errorf("remoteapi: export %s: %w: %w", id, remotejob.ErrExists, refusal)
 	}
