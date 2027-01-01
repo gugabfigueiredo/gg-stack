@@ -1,6 +1,7 @@
 package remoteclients
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,8 +14,8 @@ import (
 
 const expiryWindow = 5 * time.Minute
 
-var errNoTokens = &apierror.Error{
-	Kind: apierror.ErrUnknown, Cause: errors.New("API returned an incomplete token pair"),
+var errNoAccessToken = &apierror.Error{
+	Kind: apierror.ErrUnknown, Cause: errors.New("API returned no access token"),
 }
 
 type Credentials struct {
@@ -62,12 +63,12 @@ func (u *userSession) exchange(ctx context.Context, refreshToken string) (Creden
 	if err != nil {
 		return Credentials{}, err
 	}
-	if token.AccessToken == "" || token.RefreshToken == "" {
-		return Credentials{}, errNoTokens
+	if token.AccessToken == "" {
+		return Credentials{}, errNoAccessToken
 	}
 	return Credentials{
 		AccessToken:  token.AccessToken,
-		RefreshToken: token.RefreshToken,
+		RefreshToken: cmp.Or(token.RefreshToken, refreshToken),
 		ExpiresAt:    u.now().UTC().Add(time.Duration(token.ExpiresIn) * time.Second),
 	}, nil
 }

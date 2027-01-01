@@ -19,6 +19,7 @@ import (
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/remoteapi"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/remotejob"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/retrypolicy"
+	"github.com/gugabfigueiredo/gg-stack/go/httpclient/sessionresolver"
 	"github.com/gugabfigueiredo/gg-stack/go/httpclient/timewindow"
 )
 
@@ -157,7 +158,7 @@ func TestClients_ForUser_ExchangeFails(t *testing.T) {
 		{name: "token endpoint not found - should not pass for a missing export", status: 404, expectedKind: apierror.ErrUnknown},
 		{name: "token endpoint forbids - should not pass for a forbidden export", status: 403, expectedKind: apierror.ErrUnknown},
 		{name: "token endpoint in trouble - should be unavailable", status: 503, expectedKind: apierror.ErrUnavailable},
-		{name: "token pair incomplete - should be unknown", status: 200, expectedKind: apierror.ErrUnknown},
+		{name: "no tokens in the answer - should be unknown", status: 200, expectedKind: apierror.ErrUnknown},
 	}
 
 	for _, tc := range tt {
@@ -329,6 +330,19 @@ func (p *RemoteFake) exchange(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, `{"accessToken":"a2","refreshToken":"r2","expiresIn":3600}`)
 }
 
+func TestUserSession_Resolve_NoNewRefreshToken(t *testing.T) {
+	store := storeFor("alice")
+	before := store.stored["alice"]
+	remote := &ExchangerStub{ExchangeOutput: remoteapi.Token{AccessToken: "a2", ExpiresIn: 3600}}
+	user := &userSession{userID: "alice", store: store, remote: remote, now: now}
+
+	output, err := user.Resolve(context.Background(), before.AccessToken)
+	require.NoError(t, err)
+	expires := now().UTC().Add(time.Hour)
+	assert.Equal(t, sessionresolver.Session{Token: "a2", ExpiresAt: expires}, output)
+	assert.Equal(t, Credentials{AccessToken: "a2", RefreshToken: before.RefreshToken, ExpiresAt: expires}, store.stored["alice"])
+}
+
 func TestUserSession_Resolve_Failures(t *testing.T) {
 	tt := []struct {
 		name          string
@@ -337,14 +351,9 @@ func TestUserSession_Resolve_Failures(t *testing.T) {
 		expectedError error
 	}{
 		{
-			name:          "no refresh token in the answer - should keep what is stored",
-			token:         remoteapi.Token{AccessToken: "a2"},
-			expectedError: fmt.Errorf("session of user alice: %w", errNoTokens),
-		},
-		{
 			name:          "no access token in the answer - should keep what is stored",
 			token:         remoteapi.Token{RefreshToken: "r2"},
-			expectedError: fmt.Errorf("session of user alice: %w", errNoTokens),
+			expectedError: fmt.Errorf("session of user alice: %w", errNoAccessToken),
 		},
 		{
 			name:          "store down - should return the error and no session",

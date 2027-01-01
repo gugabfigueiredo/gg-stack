@@ -15,7 +15,7 @@ if !aboutTheSession(refusal) {
 ```
 
 **A test makes the inner call fail and looks at what the outer one returns.**
-[httpclient/internal/remoteclients/clients_test.go:157](../httpclient/internal/remoteclients/clients_test.go#L157)
+[httpclient/internal/remoteclients/clients_test.go:158](../httpclient/internal/remoteclients/clients_test.go#L158)
 ```go
 {name: "token endpoint not found - should not pass for a missing export", status: 404, expectedKind: apierror.ErrUnknown},
 ```

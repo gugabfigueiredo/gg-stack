@@ -15,7 +15,7 @@ type Policy func(Attempt) (wait time.Duration, again bool)
 ```
 
 **A policy sees the request, not only the failure.** A read can be repeated; a write whose answer got lost may have worked.
-[httpclient/internal/remoteclients/clients_test.go:225](../httpclient/internal/remoteclients/clients_test.go#L225)
+[httpclient/internal/remoteclients/clients_test.go:226](../httpclient/internal/remoteclients/clients_test.go#L226)
 ```go
 if a.Request.Method != http.MethodGet || a.Number == 3 {
 	return 0, false

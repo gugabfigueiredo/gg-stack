@@ -29,7 +29,7 @@ const (
 // ErrGrantRefused means the refresh token is dead: no exchange will work with it again.
 var ErrGrantRefused = fmt.Errorf("refresh token refused: %w", apierror.ErrUnauthorized)
 
-// Token is one exchange's result. The refresh token that bought it no longer works.
+// Token is one exchange's result. RefreshToken is empty when the API sent none.
 type Token struct {
 	AccessToken  string `json:"accessToken"`
 	RefreshToken string `json:"refreshToken"`
@@ -82,7 +82,7 @@ func (c *Client) Items(ctx context.Context) iter.Seq2[Item, error] {
 	return c.items(ctx, "/items")
 }
 
-// Exchange trades a refresh token for a new pair and retires the old one.
+// Exchange trades a refresh token for a new access token; a new refresh token in the answer retires the old one.
 func (c *Client) Exchange(ctx context.Context, refreshToken string) (Token, error) {
 	resp, err := c.send(ctx, http.MethodPost, "/token", map[string]string{"refreshToken": refreshToken})
 	if err != nil {
