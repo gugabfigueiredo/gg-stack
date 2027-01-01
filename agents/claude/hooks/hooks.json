@@ -40,6 +40,14 @@
             "command": "BUG_FIX_GUARD=\"${BUG_FIX_GUARD:-fixes}\" \"$HOME/.agents/hooks/bug-fix-guard.py\""
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/hooks/comment-guard.py\" --start"
+          }
+        ]
       }
     ],
     "PreToolUse": [

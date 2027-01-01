@@ -14,13 +14,15 @@ identifier's name, and a <=3 line WHY:.
 What is a comment is decided by Pygments, for the whole file: a # inside a string,
 a here-document or ${#name} isn't one. Which comments are allowed is decided here.
 
-Two entry points, one rule set, both compare the file before and after:
+Three entry points, one rule set, which compares the file before and after:
   PreToolUse Write|Edit|MultiEdit  - applies the edit in memory, so the comment
-                                     never reaches disk and what was already in
+             or Codex's apply_patch  never reaches disk and what was already in
                                      the file is never flagged.
   Stop (--stop)                    - compares changed files with HEAD, catching
                                      edits made through Bash that no tool
                                      matcher sees.
+  UserPromptSubmit (--start)       - notes what is there when a turn starts, so
+                                     Stop reports only what the turn added.
 
 Pygments is the pinned wheel next to this file, unpacked once into
 $AGENT_STATE_DIR/pygments. Without it nothing is judged, and --stop says so.
@@ -40,6 +42,7 @@ CODE = {'.go', '.ts', '.tsx', '.js', '.jsx', '.java', '.rs', '.kt', '.c', '.h', 
         '.py', '.sh', '.bash', '.zsh', '.rb', '.sql'}
 MAX_BYTES = 1_000_000
 SWEEP_SECONDS = 20
+START_SECONDS = 2
 
 DIRECTIVE = re.compile(
     r'^(//(go:|nolint|lint:|line |export |\+build|sys |cgo )'
@@ -163,7 +166,7 @@ def mark_new(after, before):
 
 def violations(path, code, before=''):
     """Return [(lineno, [text, ...]), ...] for the disallowed comments that `before` didn't have."""
-    if code == before:
+    if code == before or len(before) > MAX_BYTES:
         return []
     lines, out, runs = code.splitlines(), [], []
     for c, new in mark_new(comments(path, code), comments(path, before)):
@@ -193,6 +196,8 @@ def judge(path, code, before):
     return violations(path, code, before) if os.path.splitext(path)[1] in CODE else []
 
 
+PATCH_FILE = re.compile(r'\*\*\* (Add|Update|Delete) File: (.+)')
+MOVED = '*** Move to: '
 SKIP_DIRS = ('.claude/worktrees/', 'vendor/', 'node_modules/')
 
 
@@ -229,8 +234,72 @@ def read(path):
         return ''
 
 
+def find(lines, wanted, start):
+    """Find the lines as Codex does: exact, else without the spaces at the end, else without those around."""
+    for same in (str, str.rstrip, str.strip):
+        sought = [same(w) for w in wanted]
+        for i in range(start, len(lines) - len(sought) + 1):
+            if same(lines[i]) == sought[0] and [same(n) for n in lines[i:i + len(sought)]] == sought:
+                return i
+    return None
+
+
+def applied(lines, hunks):
+    """Return the lines after the hunks. One that fits nowhere ends it: Codex refuses such a patch itself."""
+    at = 0
+    for anchor, old, new in hunks:
+        place = find(lines, [anchor], at) if anchor else None
+        at = at if place is None else place + 1
+        place = find(lines, old, at) if old else len(lines)
+        if place is None:
+            break
+        lines[place:place + len(old)] = new
+        at = place + len(new) if old else at
+    return lines
+
+
+def patched(patch, cwd):
+    """Read a patch as Codex sends it: the path, the text before and the text after of each file it writes."""
+    files = []
+    for line in patch.replace('\r\n', '\n').split('\n*** End Patch')[0].split('\n'):
+        header = PATCH_FILE.match(line)
+        if header:
+            files.append({'how': header[1], 'from': header[2].strip(), 'to': header[2].strip(), 'hunks': [('', [], [])]})
+        elif files and line.startswith(MOVED):
+            files[-1]['to'] = line[len(MOVED):].strip()
+        elif not files or line.startswith('*** '):
+            continue
+        elif line.startswith('@@'):
+            files[-1]['hunks'].append((line[2:].strip(), [], []))
+        else:
+            _, old, new = files[-1]['hunks'][-1]
+            old += [line[1:]] * (line[:1] != '+')
+            new += [line[1:]] * (line[:1] != '-')
+    gone = [f['from'] for f in files if f['how'] == 'Delete']
+    for f in files:
+        if f['how'] == 'Delete':
+            continue
+        before = read(os.path.join(cwd, f['from']))
+        lines = [] if f['how'] == 'Add' else before.removesuffix('\n').split('\n')
+        if f['how'] == 'Add':
+            before = '\n'.join([before] + [read(os.path.join(cwd, g)) for g in gone if same_kind(g, f['to'])])
+        yield f['to'], before, '\n'.join(applied(lines, f['hunks'])) + '\n'
+
+
+def same_kind(path, other):
+    return os.path.splitext(path)[1] == os.path.splitext(other)[1]
+
+
 def hook_pre(data):
     ti = data.get('tool_input') or {}
+    if data.get('tool_name') != 'apply_patch':
+        return judge_input(data, ti)
+    patch = str(ti.get('command') or ti.get('input') or '')
+    found = [(path, judge(path, after, before)) for path, before, after in patched(patch, data.get('cwd') or os.getcwd())]
+    return '\n'.join(advice([(f'L{ln}', t) for ln, t in new], os.path.basename(path)) for path, new in found if new) or None
+
+
+def judge_input(data, ti):
     path = ti.get('file_path') or ''
     before = read(os.path.join(data.get('cwd') or os.getcwd(), path))
     after, apart = before, []
@@ -267,56 +336,89 @@ def ledger_path(data):
     return os.path.join(run, 'comment-guard-%s.json' % data.get('session_id', 'x'))
 
 
-def hook_stop(data):
-    """Report only comments this session introduced.
+def load(path):
+    try:
+        with open(path) as f:
+            return json.load(f).get('roots') or {}
+    except Exception:
+        return {}
 
-    A sweep of everything dirty vs HEAD re-flags uncommitted work the turn never
-    touched, every turn until it is committed. So the first Stop of a session
-    records what was already there and reports nothing; later ones report only
-    what is new, and an mtime floor keeps the scan to files since touched.
+
+def changed(root):
+    """Yield the path and the HEAD text of each code file that differs from HEAD.
+
+    A new file is held against the deleted ones of its kind, because a file that was renamed and
+    edited is one of each.
+    """
+    deleted = [g for g in git(root, 'diff', '--name-only', '--no-renames', '--diff-filter=D', '-z', 'HEAD').split('\0') if g]
+    for entry in git(root, 'status', '--porcelain', '--no-renames', '-z', '-uall').split('\0'):
+        code, rel = entry[:2], entry[3:]
+        if len(entry) < 4 or 'D' in code or os.path.splitext(rel)[1] not in CODE or any(d in rel for d in SKIP_DIRS):
+            continue
+        new = code in ('??', 'A ', 'AM', ' A')
+        names = [g for g in deleted if same_kind(g, rel)] if new else [rel]
+        yield rel, lambda names=names: git(root, 'show', *(f'HEAD:{n}' for n in names)) if names else ''
+
+
+def sweep(data, seconds, starts=False):
+    """Return the comments that are new in the working tree since the last sweep of this session, and remember them.
+
+    The first sweep of a repo only remembers, and so do files the last one had no time for:
+    nobody can tell then whether this session wrote them. A worktree made since the last sweep
+    is this session's. A turn without an end was interrupted, and the next one answers for it.
     """
     path = ledger_path(data)
-    seen, floor = set(), None
-    if path and os.path.exists(path):
-        try:
-            blob = json.load(open(path))
-            seen, floor = set(blob.get('seen', [])), blob.get('at')
-        except Exception:
-            pass
-    first = floor is None
-    cwd = data.get('cwd') or os.getcwd()
-    root = git(cwd, 'rev-parse', '--show-toplevel').strip()
+    root = git(data.get('cwd') or os.getcwd(), 'rev-parse', '--show-toplevel').strip()
     if not root:
-        return None
-    found, deadline = [], time.time() + SWEEP_SECONDS
-    for entry in git(cwd, 'status', '--porcelain', '-z', '-uall').split('\0'):
-        if len(entry) < 4 or time.time() > deadline:
-            continue
-        code, rel = entry[:2], entry[3:]
-        if code[0] == 'D' or code[1] == 'D' or os.path.splitext(rel)[1] not in CODE:
-            continue
-        if any(d in rel for d in SKIP_DIRS):
-            continue
+        return []
+    roots = load(path) if path else {}
+    known = roots.get(root) or {}
+    if starts and known.get('open'):
+        return []
+    if not known and roots and os.path.isfile(os.path.join(root, '.git')):
+        last = max(r['at'] for r in roots.values())
+        known = {'at': last} if os.path.getmtime(os.path.join(root, '.git')) > last else {}
+    seen, floor, unread = set(known.get('seen', [])), known.get('at'), set(known.get('unread', []))
+    began, fresh, left = time.time(), [], set()
+    for rel, before in changed(root):
         full = os.path.join(root, rel)
         try:
-            if not first and os.path.getmtime(full) <= floor:
+            if floor is not None and rel not in unread and os.path.getmtime(full) <= floor:
                 continue
-        except Exception:
+        except OSError:
             continue
-        before = '' if code == '??' else git(root, 'show', f'HEAD:{rel}')
-        found += [(f'{rel}:{ln}', t) for ln, t in violations(rel, read(full), before)]
-    fresh = [(loc, t) for loc, t in found
-             if f'{loc.split(":")[0]}\t{" ".join(t)}' not in seen]
+        if time.time() > began + seconds:
+            left.add(rel)
+            continue
+        for ln, texts in violations(rel, read(full), before()):
+            key = f'{rel}\t{" ".join(texts)}'
+            if key not in seen and floor is not None and rel not in unread:
+                fresh.append((f'{rel}:{ln}', texts))
+            seen.add(key)
     if path:
-        keys = [f'{loc.split(":")[0]}\t{" ".join(t)}' for loc, t in found]
+        roots[root] = {'seen': sorted(seen), 'at': began, 'unread': sorted(left), 'open': starts}
+        for other in roots.values():
+            other['open'] = starts and other.get('open', False)
         try:
-            json.dump({'seen': sorted(seen | set(keys)), 'at': time.time()},
-                      open(path, 'w'))
-        except Exception:
+            with open(path, 'w') as f:
+                json.dump({'roots': roots}, f)
+        except OSError:
             pass
-    if first or data.get('stop_hook_active') or not fresh:
+    return fresh
+
+
+def hook_start(data):
+    """At each message of the user: what is there now was not written in the turn that starts."""
+    sweep(data, START_SECONDS, starts=True)
+
+
+def hook_stop(data):
+    fresh = sweep(data, SWEEP_SECONDS)
+    if data.get('stop_hook_active') or not fresh:
         return None
-    return advice(fresh, 'the working tree')
+    return advice(fresh, 'the working tree') + (
+        '\nThese files changed during your turn, but somebody else may work in this checkout too: '
+        'remove only the comments you wrote.\n')
 
 
 def main():
@@ -326,7 +428,7 @@ def main():
         sys.exit(0)
     stop = '--stop' in sys.argv
     try:
-        msg = hook_stop(data) if stop else hook_pre(data)
+        msg = hook_start(data) if '--start' in sys.argv else hook_stop(data) if stop else hook_pre(data)
     except Exception as err:
         if stop:
             print(json.dumps({'systemMessage': f'comment-guard is off, no comment was checked: {err!r}'}))

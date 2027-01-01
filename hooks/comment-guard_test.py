@@ -1,5 +1,5 @@
 """Self-test for comment-guard: edits, whole files and the sweep at the end of a turn."""
-import json, os, shutil, subprocess, sys, tempfile
+import json, os, shutil, subprocess, sys, tempfile, time
 _HERE = os.path.dirname(os.path.abspath(__file__))
 H = os.path.join(_HERE, 'comment-guard.py')
 os.environ["AGENT_STATE_DIR"] = tempfile.mkdtemp()
@@ -106,6 +106,48 @@ def edit(path, old, new, **more):
     return code, next((line.strip() for line in err.splitlines() if line.startswith("  L")), "")
 
 
+def patch(body, end='\n'):
+    """What the guard says to a patch in the folder of the tests; 2 is a refusal."""
+    code, err, _ = hook({'tool_name': 'apply_patch', 'cwd': PATCHES, 'tool_input': {'command': f'*** Begin Patch\n{body}*** End Patch{end}'}})
+    return code, err
+
+
+PATCHES = tempfile.mkdtemp()
+with open(os.path.join(PATCHES, 'a.go'), 'w') as f:
+    f.write('package a\n\n// old note\nfunc f() int {\n\treturn 1\n}')
+NARRATED = '+// adds one\n'
+check('patch that adds a file with a comment', 2, patch('*** Add File: b.go\n+package a\n+\n' + NARRATED + '+func g() {}\n')[0])
+check('patch without a line break at its end', 2, patch('*** Add File: b.go\n+package a\n' + NARRATED + '+var x = 1\n', end='')[0])
+check('patch that adds a clean file', 0, patch('*** Add File: b.go\n+package a\n+\n+func g() {}\n')[0])
+check('patch that changes a file and adds a comment', 2, patch('*** Update File: a.go\n@@ func f\n func f() int {\n' + NARRATED + ' \treturn 1\n')[0])
+check('patch that only moves past an old comment', 0, patch('*** Update File: a.go\n@@\n // old note\n func f() int {\n-\treturn 1\n+\treturn 2\n')[0])
+check('patch at the end of a file without a last newline', 0, patch('*** Update File: a.go\n@@\n-}\n+}\n+\n+func g() {}\n')[0])
+check('patch that takes a comment out', 0, patch('*** Update File: a.go\n@@\n-// old note\n func f() int {\n')[0])
+check('patch that deletes a file', 0, patch('*** Delete File: a.go\n')[0])
+check('patch whose second file has the comment', True,
+      'c.go' in patch('*** Add File: b.go\n+package a\n*** Add File: c.go\n+package a\n' + NARRATED + '+var x = 1\n')[1])
+check('patch with a comment in the second place of a file', 2,
+      patch('*** Update File: a.go\n@@\n package a\n+\n+var x = 1\n@@ func f\n func f() int {\n' + NARRATED + ' \treturn 1\n')[0])
+check('patch for a file that is no code', 0, patch('*** Add File: b.md\n+// whatever\n')[0])
+check('patch that renames a file with an old comment', 0,
+      patch('*** Update File: a.go\n*** Move to: z.go\n@@\n // old note\n-func f() int {\n+func h() int {\n')[0])
+with open(os.path.join(PATCHES, 'b.py'), 'w') as f:
+    f.write('# import os\nimport os\n\ndef f():\n    s = """\n    x = 1\n    """\n\ndef g():\n    x = 1\n    return x')
+with open(os.path.join(PATCHES, 'n.txt'), 'w') as f:
+    f.write('x\n')
+check('patch for a line that an old comment holds too', 0, patch('*** Update File: b.py\n@@\n-import os\n+import sys\n')[0])
+check('patch inside a string', 0, patch('*** Update File: b.py\n@@ def f():\n     x = 1\n+    # head\n')[0])
+check('patch for the second of two equal lines', 2, patch('*** Update File: b.py\n@@ def g():\n     x = 1\n+    # note\n')[0])
+check('patch at the last line without a newline', 2, patch('*** Update File: b.py\n@@\n     return x\n+# note\n')[0])
+check('patch with a line separator in a string', 0, patch('*** Add File: c.py\n+x = "a\u2028 # b"\n')[0])
+check('patch that deletes a file and adds it under another name', 0,
+      patch('*** Delete File: a.go\n*** Add File: d.go\n+package a\n+\n+// old note\n+func f() int {\n+\treturn 1\n+}\n')[0])
+check('patch that turns a text into code with a comment', 2,
+      patch('*** Update File: n.txt\n*** Move to: n.go\n@@\n-x\n+package a\n+// note\n+var x = 1\n')[0])
+
+
+
+
 sh = put("a.sh", "# old note\ncat <<'EOF'\ntitle\nEOF\necho one\n")
 check("edit inside a here-document - should pass", (0, ""), edit(sh, "title", "# title"))
 check("edit that adds a comment - should name its line in the file", (2, "L5: loud"), edit(sh, "echo one", "# loud\necho one"))
@@ -137,9 +179,60 @@ os.utime(path, (later, later))
 code, err, _ = hook(turn, "--stop")
 check("sweep with a comment in a new folder - should deny it", (2, True), (code, "new/folder/b.sh:2: loud" in err))
 
+
+
+def turns(name, want, *steps):
+    """Run a turn in a repo of its own: each step is a sweep, or a change to the files."""
+    place = os.path.join(work, name.replace(' ', '-'))
+    subprocess.run(['cp', '-r', repo, place], check=True)
+    subprocess.run(['git', '-C', place, 'checkout', '-q', '-f', 'HEAD'], check=True)
+    subprocess.run(['git', '-C', place, 'clean', '-fdq'], check=True)
+    at, said = [os.path.getmtime(place)], (0, '')
+    for step in steps:
+        if step in ('--start', '--stop'):
+            code, err, _ = hook({'session_id': name, 'cwd': place}, step)
+            said = code, '; '.join(line.strip() for line in err.splitlines() if line.startswith('  '))
+        else:
+            time.sleep(0.02)
+            subprocess.run(step, shell=True, check=True, cwd=place)
+    check(name, want, said)
+
+
+MADE = "printf 'echo $#\n# made\n' > made.sh"
+turns('only turn with a comment from the shell - should deny it', (2, 'made.sh:2: made'), '--start', MADE, '--stop')
+turns('comment from before the turn - should pass', (0, ''), MADE, '--start', 'echo "echo x" >> made.sh', '--stop')
+turns('comment from between two turns - should pass', (0, ''), '--start', '--stop', MADE, '--start', '--stop')
+turns('renamed and changed - should pass', (0, ''), '--start', 'mv a.sh b.sh; echo "echo x" >> b.sh', '--stop')
+turns('renamed by git and changed - should pass', (0, ''), '--start', 'git mv a.sh b.sh; echo "echo x" >> b.sh', '--stop')
+turns('renamed with a comment added - should deny that one', (2, 'b.sh:3: made'), '--start', 'mv a.sh b.sh; echo "# made" >> b.sh', '--stop')
+turns('told once - should not say it again', (0, ''), '--start', MADE, '--stop', '--stop')
+turns('interrupted turn - should still be told at the next end', (2, 'made.sh:2: made'), '--start', MADE, '--start', '--stop')
+turns('both sides added a file - should pass what HEAD holds', (0, ''),
+      'git checkout -q -b other; printf "# theirs\\n" > c.sh; git add c.sh; git commit -qm o; git checkout -q -; '
+      'printf "# ours\\n" > c.sh; git add c.sh; git commit -qm m',
+      '--start', 'git merge -q other >/dev/null 2>&1; printf "# ours\\n" > c.sh', '--stop')
+turns('big folder renamed - should pass', (0, ''),
+      'mkdir p; for i in 1 2 3; do { echo "# old $i"; yes "echo xxxxxxxxxxxxxxxxxxxx" | head -n 16000; } > p/$i.sh; done; '
+      'git add p; git commit -qm p', '--start', 'git mv p q; for i in 1 2 3; do echo "echo y" >> q/$i.sh; done', '--stop')
+grown = os.path.join(work, 'grown')
+hook({'session_id': 'grows', 'cwd': repo}, '--start')
+time.sleep(0.02)
+subprocess.run(['git', '-C', repo, 'worktree', 'add', '-q', grown], check=True)
+with open(os.path.join(grown, 'a.sh'), 'a') as f:
+    f.write('# made\n')
+check('worktree made in the turn - should deny the comment in it', 2, hook({'session_id': 'grows', 'cwd': grown}, '--stop')[0])
+here, elsewhere = (os.path.join(work, n) for n in ('here', 'elsewhere'))
+for place in (here, elsewhere):
+    subprocess.run(['git', 'clone', '-q', repo, place], check=True)
+with open(os.path.join(elsewhere, 'a.sh'), 'a') as f:
+    f.write('# mine\n')
+hook({'session_id': 'moves', 'cwd': here}, '--start')
+check('first look at another repo - should only remember', 0, hook({'session_id': 'moves', 'cwd': elsewhere}, '--stop')[0])
+
 alone = shutil.copy(H, os.path.join(work, "alone.py"))
 check("no Pygments, write - should pass", 0, hook({"tool_input": {"file_path": "a.sh", "content": "# x\n"}}, guard=alone)[0])
 put("repo/c.sh", "# x\n")
+check("no Pygments, first message - should say nothing", (0, "", ""), hook({"session_id": "u", "cwd": repo}, "--start", guard=alone))
 code, _, out = hook({"session_id": "t", "cwd": repo}, "--stop", guard=alone)
 check("no Pygments, end of turn - should say that it is off", (0, True), (code, "comment-guard is off" in out))
 print("\n" + ("ALL PASS" if not fail else f"{fail} FAILURES"))

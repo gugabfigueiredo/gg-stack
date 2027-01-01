@@ -6,7 +6,7 @@ with the reason. None knows which agent it serves: `agy-adapter.py` and `goose-a
 
 | Guard | Stops | Claude Code | Codex | Goose | Antigravity |
 |---|---|---|---|---|---|
-| `comment-guard` | comments that aren't a `WHY:` | yes | when the turn ends | when the turn ends | yes |
+| `comment-guard` | comments that aren't a `WHY:` | yes | yes | when the turn ends | yes |
 | `gg-stack-guard` | the first Go write before the problem was looked up | yes | yes | no | yes |
 | `worktree-guard` | writes into the main checkout of production code | yes | yes | no | yes |
 | `skill-route-guard` | starting a branch or a PR by hand, merging a PR, a force-push | asks | yes | yes | yes |

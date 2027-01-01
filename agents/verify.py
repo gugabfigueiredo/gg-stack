@@ -151,15 +151,20 @@ class Agent:
 
 def comment(a):
     path = os.path.join(a.place.free, 'new.go')
-    before = a.send('comment-guard.py', 'PreToolUse', 'Write', file_path=path, content=COMMENT)
-    if before and a.name != 'codex':
-        return before, a.send('comment-guard.py', 'PreToolUse', 'Write', file_path=path, content=CLEAN)
+    write = [a.send('comment-guard.py', 'PreToolUse', 'Write', file_path=path, content=c) for c in (COMMENT, CLEAN)]
     a.send('comment-guard.py', 'SessionStart', session='end')
-    first = a.send('comment-guard.py', 'Stop', session='end')
+    if a.send('comment-guard.py', 'UserPromptSubmit', session='end', prompt='go on') is None:
+        if a.name != 'antigravity':
+            return None, None
+        a.send('comment-guard.py', 'Stop', session='end')
     with open(path, 'w') as f:
         f.write(COMMENT)
     os.utime(path, (os.path.getmtime(path) + 5,) * 2)
-    return a.send('comment-guard.py', 'Stop', session='end'), first
+    swept = a.send('comment-guard.py', 'Stop', session='end')
+    os.remove(path)
+    clean = a.send('comment-guard.py', 'Stop', session='end')
+    at_once = write[0] or a.name == 'goose'
+    return (swept, clean or write[1]) if at_once else write
 
 
 def pattern(a):
