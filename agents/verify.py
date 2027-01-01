@@ -45,6 +45,7 @@ One copy is left.
 '''
 COMMENT = 'package a\n// adds one\nfunc f() {}\n'
 CLEAN = 'package a\n\nfunc f() {}\n'
+RED = '--- FAIL: TestF (0.00s)\nFAIL\nFAIL\ta\t0.1s\n'
 
 
 def git(*args):
@@ -80,7 +81,7 @@ class Agent:
             wiring = json.load(f)
         self.hooks = wiring['gg-stack'] if name == 'antigravity' else wiring['hooks']
 
-    def native(self, event, tool, given, session, cwd, prompt):
+    def native(self, event, tool, given, session, cwd, prompt, answer=None):
         """The event, the tool's name and the payload as this agent sends them."""
         if self.name == 'goose':
             names = {'Write': ('write', {'path': given.get('file_path'), 'content': given.get('content')}),
@@ -101,7 +102,7 @@ class Agent:
             tool, given = 'apply_patch', {'command': '*** Begin Patch\n*** Add File: %s\n%s*** End Patch\n'
                                                      % (given['file_path'], body)}
         return event, tool, {'session_id': session, 'cwd': cwd, 'hook_event_name': event, 'tool_name': tool,
-                             'tool_input': given, 'tool_use_id': 'call', 'prompt': prompt}
+                             'tool_input': given, 'tool_use_id': 'call', 'prompt': prompt, **(answer or {})}
 
     def commands(self, event, tool, guard):
         aliases = [tool] + (['Write', 'Edit'] if tool == 'apply_patch' else [])
@@ -113,9 +114,9 @@ class Agent:
                 if guard in hook['command'] or 'goose-adapter.py' in hook['command']:
                     yield hook['command']
 
-    def send(self, guard, event, tool=None, session='s', cwd=None, prompt=None, **given):
+    def send(self, guard, event, tool=None, session='s', cwd=None, prompt=None, answer=None, **given):
         """What the guard answers: None when it isn't started, '' for a yes, else the refusal or the text."""
-        event, tool, payload = self.native(event, tool, given, session, cwd or self.place.free, prompt)
+        event, tool, payload = self.native(event, tool, given, session, cwd or self.place.free, prompt, answer)
         answers = []
         for command in self.commands(event, tool, guard):
             env = dict(os.environ, AGENT_STATE_DIR=os.path.join(self.place.state, guard), FILE_GUARD_WAIT='0')
@@ -190,7 +191,34 @@ def one_at_a_time(a):
     return a.send('file-guard.py', 'PreToolUse', 'Read', session='two', file_path=path), first
 
 
+def two_fixes(a, session, prompt):
+    """A bug with two wrong fixes; what the guard answers to the third."""
+    def write(name, text):
+        path = os.path.join(a.place.free, name)
+        given = dict(session=session, file_path=path, content=text)
+        said = a.send('bug-fix-guard.py', 'PreToolUse', 'Write', **given)
+        with open(path, 'w') as f:
+            f.write(text)
+        a.send('bug-fix-guard.py', 'PostToolUse', 'Write', answer={'tool_response': 'ok'}, **given)
+        return said
+
+    def run():
+        event, answer = ('PostToolUse', {'tool_response': RED}) if a.name == 'codex' else (
+            'PostToolUseFailure', {'error': 'Exit code 1\n' + RED})
+        a.send('bug-fix-guard.py', event, 'Bash', session=session, answer=answer, command='go test ./...')
+
+    a.send('bug-fix-guard.py', 'UserPromptSubmit', session=session, prompt=prompt)
+    write('a_test.go', 'package a\n\nfunc TestF(t *testing.T) {}\n')
+    run()
+    for number in range(2):
+        write('a.go', CLEAN + 'var x = %d\n' % number)
+        run()
+    return write('a.go', CLEAN + 'var y = 1\n')
+
+
 def bug_fix(a):
+    if a.name != 'goose':
+        return two_fixes(a, 'bug', 'Fix the bug.'), two_fixes(a, 'other', 'Add a file.')
     a.send('bug-fix-guard.py', 'UserPromptSubmit', prompt='Fix the bug.')
     write = dict(file_path=os.path.join(a.place.free, 'a.go'), content=CLEAN)
     return (a.send('bug-fix-guard.py', 'PreToolUse', 'Write', **write),
@@ -219,7 +247,8 @@ GUARDS = {'comment-guard': comment, 'gg-stack-guard': pattern, 'worktree-guard':
           'plan-trigger': plan, 'update-approval': approval}
 EVERYWHERE = {'comment-guard', 'gg-stack-guard', 'worktree-guard', 'skill-route-guard', 'fresh-guard', 'plan-trigger',
               'update-approval'}
-MEANT = {'claude': EVERYWHERE | {'file-guard', 'plan-gate'}, 'codex': EVERYWHERE, 'antigravity': EVERYWHERE,
+MEANT = {'claude': EVERYWHERE | {'file-guard', 'plan-gate', 'bug-fix-guard'},
+         'codex': EVERYWHERE | {'bug-fix-guard'}, 'antigravity': EVERYWHERE,
          'goose': {'comment-guard', 'bug-fix-guard', 'skill-route-guard', 'update-approval'}}
 
 

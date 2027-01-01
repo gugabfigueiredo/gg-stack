@@ -59,7 +59,67 @@ def found(cause, ruled_out='Add adds', event=post):
     return event('Bash', command=f'python3 /x/bug-fix-guard.py --ruled-out "{ruled_out}" --cause "{cause}"')
 
 
+def patch(body, event=pre, **more):
+    given = {'command': f'*** Begin Patch\n{body}*** End Patch'}
+    return event('apply_patch', **given) if event is pre else {**post('apply_patch', 'Exit code: 0\nOutput:\nDone', **given), **more}
+
+
+def failed(output, command):
+    return {'hook_event_name': 'PostToolUseFailure', 'tool_name': 'Bash', 'tool_input': {'command': command},
+            'error': f'Exit code 1\n{output}'}
+
+
+def helper(event):
+    return {**event, 'agent_id': 'a1'}
+
+
+REPORT = 'Another Claude session sent a message:\n<agent-message from="a1">\n  Fix the crash.\n</agent-message>\n'
+PATCH_TEST = '*** Add File: a_test.go\n+package a\n+\n+func TestAdd(t *testing.T) {}\n'
+PATCH_CODE = '*** Update File: a.go\n@@ func Add\n a\n-b\n+c\n'
+PATCHED = [patch(PATCH_TEST, post), {**ran(FAIL), 'tool_response': FAIL}]
+PATCH_FAILED = [patch(PATCH_CODE, post), {**ran(FAIL), 'tool_response': FAIL}]
+PY_TEST = post('Write', file_path='a_test.py', content='def test_add(): pass\n')
+PY_FAIL = failed('FAIL: test_add (__main__.T)\nFAILED (failures=1)', 'python3 a_test.py')
+PY_FIX = pre('Edit', file_path='a.py', old_string='-', new_string='+')
+
 CASES = [
+    ('other packages have no tests - should allow the end',
+     [*PROVEN, FIXED, ran('ok  \ta\t0.01s\n?   \ta/cmd\t[no test files]\n'), stop()], None),
+    ('user\'s words between two notes - should switch on',
+     [asked('<system-reminder>a</system-reminder>\nFix the crash.\n<system-reminder>b</system-reminder>'), FIX], 'No test has shown'),
+    ('report of another agent - should not switch on', [asked(REPORT), FIX], None),
+    ('report that a task ended - should not switch on', [asked('<task-notification>\nFix the bug.\n</task-notification>'), FIX], None),
+    ('summary of an earlier session - should not switch on',
+     [asked('This session is being continued from a previous conversation.\nFix the bug.'), FIX], None),
+    ('note added to a message - should not switch on', [asked('Go on.\n<system-reminder>\nFix the bug.\n</system-reminder>'), FIX], None),
+    ('message with a note added - should switch on', [asked('<system-reminder>\nx\n</system-reminder>\nFix the bug.'), FIX], 'No test has shown'),
+    ('report after two failed fixes - should still count them', [*TWICE, asked(REPORT), FIX], '2 fixes in a row'),
+    ('report after the end - should stay off', [*PROVEN, FIXED, ran(PASS), stop('Not fixed.'), asked(REPORT), stop('Fine.')], None),
+    ('skill named as Codex does - should switch on', [asked('$bug-fix the sum is wrong'), FIX], 'No test has shown'),
+    ('skill read where it is installed - should switch on',
+     [pre('Read', file_path='/home/x/.local/share/gg-stack/current/skills/bug-fix/SKILL.md'), FIX], 'No test has shown'),
+    ('helper of a session with a bug - should be free', [*PROVEN, *FAILED_FIX, *FAILED_FIX, helper(FIX)], None),
+    ("helper's failing test - should not count for the session", [SKILL, helper(WROTE_TEST), helper(ran(FAIL)), FIX], 'No test has shown'),
+    ('helper that loads the skill - should be held to it', [helper(SKILL), helper(FIX)], 'No test has shown'),
+    ('patch to code before a test - should refuse', [SKILL, patch(PATCH_CODE)], 'No test has shown'),
+    ('patch with the test only - should allow', [SKILL, patch(PATCH_TEST)], None),
+    ('patch with test and code at once - should refuse', [SKILL, patch(PATCH_CODE + PATCH_TEST)], 'No test has shown'),
+    ('patch to code after a failing test - should allow', [SKILL, *PATCHED, patch(PATCH_CODE)], None),
+    ('third patch after two that failed - should refuse', [SKILL, *PATCHED, *PATCH_FAILED, *PATCH_FAILED, patch(PATCH_CODE)], '2 fixes in a row'),
+    ('patch that only prints after two failed fixes - should allow',
+     [SKILL, *PATCHED, *PATCH_FAILED, *PATCH_FAILED, patch('*** Update File: a.go\n@@\n+\tfmt.Println("x")\n')], None),
+    ('patch that did not apply - should not count as a fix',
+     [SKILL, *PATCHED, *PATCH_FAILED, {**patch(PATCH_CODE, post), 'tool_response': 'Exit code: 1\nno match'}, {**ran(FAIL)}, patch(PATCH_CODE)], None),
+    ('patch that moves code - should refuse before a test',
+     [SKILL, patch('*** Update File: notes.md\n*** Move to: b.go\n@@\n-a\n+b\n')], 'No test has shown'),
+    ('patch that deletes code - should refuse before a test', [SKILL, patch('*** Delete File: a.go\n')], 'No test has shown'),
+    ('test script that fails, run by itself - should allow the fix', [SKILL, PY_TEST, PY_FAIL, PY_FIX], None),
+    ('test script that fails without a word we know - should refuse the end',
+     [SKILL, PY_TEST, failed('boom', 'bash scripts/test-add.sh'), stop()], 'last test run failed'),
+    ('test script that says nothing we know - should allow the end',
+     [SKILL, PY_TEST, PY_FAIL, post('Bash', {'stdout': 'fine'}, command='timeout 9 ./scripts/test-add.sh'), stop()], None),
+    ('test file that is only read - should not count as a run',
+     [SKILL, PY_TEST, post('Bash', {'stdout': 'FAIL: test_add'}, command='cat a_test.py'), PY_FIX], "Your test hasn't run"),
     ('without the skill - should allow code', [FIX], None),
     ('other skill loaded - should allow code', [pre('Skill', skill='go-test'), FIX], None),
     ('goose name of the skill - should switch on', [pre('Skill', name='bug-fix'), FIX], 'No test has shown'),
@@ -571,6 +631,218 @@ def bracket_above():
     return at.play(change('a * b', 'a / b'))
 
 
+def side_by_side():
+    """Twelve edits whose answers arrive at the same time; each must be on record."""
+    state = tempfile.mkdtemp()
+    play([SKILL], state)
+    with ThreadPoolExecutor(12) as pool:
+        list(pool.map(lambda n: play([post('Write', file_path=f't{n}_test.go', content=TEST)], state), range(12)))
+    with open(os.path.join(state, 'run', 'bug-fix-guard-s.json')) as f:
+        kept = len(json.load(f)['tests'])
+    return None if kept == 12 else f'{kept} of 12 are on record'
+
+
+def claude(output, command='go test ./...'):
+    """A command that ended well in Claude Code."""
+    return post('Bash', {'stdout': output, 'stderr': '', 'interrupted': False}, command=command)
+
+
+def codex(output, command='go test ./...'):
+    return post('Bash', output, command=command)
+
+
+def red(output=FAIL, command='go test ./...'):
+    return failed(output, command)
+
+
+def edited(path, event=post, new='+'):
+    return event('Edit', file_path=path, old_string='-', new_string=new)
+
+
+BUG = asked('Fix the crash in Add.')
+TRY = [edited('a.go'), red()]
+STUCK = [BUG, WROTE_TEST, red(), *TRY, *TRY]
+PY = [BUG, PY_TEST]
+CAUSED = 'python3 /x/bug-fix-guard.py --ruled-out "Add adds" --cause "the input is cut, see the print"'
+
+
+def pytest(*names):
+    return red(''.join(f'FAILED a_test.py::{name} - assert\n' for name in names) + f'{len(names)} failed, 9 passed in 0.1s', 'pytest')
+
+
+TS_TEST = post('Write', file_path='src/a.test.ts', content='test("x")')
+LEGACY = 'PASS src/a.test.ts\nFAIL src/legacy.test.ts\nTests: 1 failed, 3 passed'
+
+
+def only(name):
+    return f'--- FAIL: {name} (0.00s)\nFAIL\nFAIL\ta\t0.01s\n'
+
+
+def table(*rows):
+    return '--- FAIL: TestCalc (0.00s)\n' + ''.join(f'    --- FAIL: TestCalc/{row} (0.00s)\n' for row in rows) + 'FAIL\n'
+
+
+def line(number):
+    return f'--- FAIL: TestAdd (0.00s)\n    a_test.go:{number}: wrong\nFAIL\n'
+
+
+THREE = post('Write', file_path='a_test.go', content='func TestAdd(\nfunc TestSub(\nfunc TestMul(\nfunc TestCalc(')
+ONLY_FIXES = [
+    ('three bugs, each fixed at once - should allow',
+     [BUG, THREE, red(), edited('a.go'), red(only('TestSub')), edited('a.go'), red(only('TestMul')), FIX], None),
+    ('three rows of a table, each fixed at once - should allow',
+     [BUG, THREE, red(table('Add')), edited('a.go'), red(table('Sub')), edited('a.go'), red(table('Mul')), FIX], None),
+    ('same row of a table stays - should refuse the third',
+     [BUG, THREE, *[edited('a.go'), red(table('Mul'))] * 2, FIX], '2 fixes in a row'),
+    ('one test that gets further each time - should allow',
+     [BUG, WROTE_TEST, red(line(5)), edited('a.go'), red(line(9)), edited('a.go'), red(line(12)), FIX], None),
+    ('one test failing at the same line - should refuse the third',
+     [BUG, WROTE_TEST, *[edited('a.go'), red(line(5))] * 2, FIX], '2 fixes in a row'),
+    ('tests green without an edit - should allow', [*STUCK, claude(PASS), FIX], None),
+    ('tests green without an edit in Codex - should allow', [*STUCK, codex(PASS), FIX], None),
+    ('another test green without an edit - should refuse',
+     [*STUCK, claude(PASS, 'go test -run TestOther ./...'), FIX], '2 fixes in a row'),
+    ('own test green with a quoted filter - should allow', [*STUCK, claude(PASS, "go test -run '^TestAdd$' ./..."), FIX], None),
+    ('runner only named in a command that ends well - should refuse', [*STUCK, claude('/usr/bin/pytest', 'which pytest'), FIX], '2 fixes in a row'),
+    ('green run in json in Claude - should allow', [*STUCK, claude('{"Output":"=== RUN   TestAdd"}', 'go test -json ./...'), FIX], None),
+    ('two tests failing in turn - should refuse',
+     [BUG, THREE, red(), edited('a.go'), red(only('TestSub')), edited('a.go'), red(), edited('a.go'), red(only('TestSub')), FIX], '2 fixes in a row'),
+    ("another file's test fails in TypeScript - should allow",
+     [BUG, TS_TEST, *[edited('src/a.ts'), red(LEGACY, 'npx jest')] * 2, edited('src/a.ts', pre)], None),
+    ("own file's test fails in TypeScript - should refuse the third",
+     [BUG, TS_TEST, *[edited('src/a.ts'), red('FAIL src/a.test.ts\nTests: 1 failed', 'npx jest')] * 2, edited('src/a.ts', pre)], '2 fixes in a row'),
+    ('type check stops before the tests - should allow',
+     [BUG, TS_TEST, *[edited('src/a.ts'), red('src/a.ts(1,2): wrong', 'npx tsc --noEmit && npx jest')] * 2, edited('src/a.ts', pre)], None),
+    ('test suite does not compile in TypeScript - should allow',
+     [BUG, TS_TEST, *[edited('src/a.ts'), red('FAIL src/a.test.ts\nTest suite failed to run\n1 failed', 'npx jest')] * 2, edited('src/a.ts', pre)], None),
+    ('tests in a folder, without words - should refuse the third',
+     [BUG, TS_TEST, *[edited('src/a.ts'), red('wrong', 'cd web && npx jest')] * 2, edited('src/a.ts', pre)], '2 fixes in a row'),
+    ('run moved to the background - should still count the fixes before',
+     [BUG, WROTE_TEST, *TRY, edited('a.go'), post('Bash', {'stdout': '', 'backgroundTaskId': 'b1'}, command='go test ./...'), *TRY, FIX],
+     '2 fixes in a row'),
+    ('two failed fixes with errors in unittest - should refuse the third',
+     [*PY, *[edited('a.py'), red('ERROR: test_add (a_test.T)\nFAILED (errors=1)', 'python -m unittest')] * 2, PY_FIX], '2 fixes in a row'),
+    ('two failed fixes, pytest names only - should refuse the third',
+     [*PY, *[edited('a.py'), claude('FAILED a_test.py::test_add - x', 'pytest | grep FAILED')] * 2, PY_FIX], '2 fixes in a row'),
+    ('other pytest test each time - should allow',
+     [BUG, post('Write', file_path='a_test.py', content='def test_a(\ndef test_b(\ndef test_c('), pytest('test_a'), edited('a.py'), pytest('test_b'),
+      edited('a.py'), pytest('test_c'), PY_FIX], None),
+    ('other file after two failed fixes - should allow', [*STUCK, edited('cmd/repro/main.go', pre)], None),
+    ('one failed fix, then the shell - should allow', [BUG, WROTE_TEST, red(), *TRY, shell('sed -i s/a/b/ a.go')], None),
+    ('passing run in json - should not count as a failed fix',
+     [BUG, WROTE_TEST, *TRY, edited('a.go'), codex('{"Output":"=== RUN   TestAdd\\n"}', 'go test -json ./...'), FIX], None),
+    ('two hanging fixes - should refuse the third',
+     [BUG, WROTE_TEST, *[edited('a.go'), red(HANG)] * 2, FIX], '2 fixes in a row'),
+    ('two fixes in Codex with node - should refuse the third',
+     [BUG, post('Write', file_path='a.test.js', content='test("x")'), *[edited('a.js'), codex('ℹ pass 1\nℹ fail 1', 'node --test')] * 2, edited('a.js', pre)],
+     '2 fixes in a row'),
+    ('log line through a field after two failed fixes - should allow',
+     [*STUCK, pre('Edit', file_path='a.go', old_string='', new_string='\ts.logger.Info("x")\n')], None),
+    ('two failed fixes - should refuse the third', [*STUCK, FIX], '2 fixes in a row'),
+    ('two failed fixes in Codex - should refuse the third patch',
+     [BUG, patch(PATCH_TEST, post), codex(FAIL), *[patch(PATCH_CODE, post), codex(FAIL)] * 2, patch(PATCH_CODE)], '2 fixes in a row'),
+    ('two failed fixes cut short by tail - should refuse the third',
+     [BUG, WROTE_TEST, *[edited('a.go'), claude(FAIL, 'go test ./... | tail -5')] * 2, FIX], '2 fixes in a row'),
+    ('two failed fixes with a command after the test - should refuse the third',
+     [BUG, WROTE_TEST, *[edited('a.go'), claude(FAIL, 'go test ./...; echo done')] * 2, FIX], '2 fixes in a row'),
+    ('two failed fixes, test that the user names - should refuse the third',
+     [asked('TestAdd fails on main, fix it'), red(), *TRY, *TRY, FIX], '2 fixes in a row'),
+    ('two failed fixes, test nobody named - should allow', [BUG, red(), *TRY, *TRY, FIX], None),
+    ('two failed fixes after "fix the failing test" - should refuse the third',
+     [asked('Fix the failing test TestAdd'), *TRY, *TRY, FIX], '2 fixes in a row'),
+    ('two failed fixes, no bug asked for - should allow', [asked('Add a Sub function.'), *STUCK[1:], FIX], None),
+    ('two failed fixes with pytest - should refuse the third',
+     [*PY, pytest('test_add'), *[edited('a.py'), pytest('test_add')] * 2, PY_FIX], '2 fixes in a row'),
+    ('fewer tests fail each time with pytest - should allow',
+     [*PY, pytest('test_add', 'test_b', 'test_c'), edited('a.py'), pytest('test_add', 'test_b'), edited('a.py'), pytest('test_add'), PY_FIX], None),
+    ('fewer tests fail each time, without names - should allow',
+     [BUG, post('Write', file_path='a.test.ts', content='test("x")'), red('3 failing', 'npm test'), edited('a.ts'), red('2 failing\nFAIL', 'npm test'),
+      edited('a.ts'), red('1 failing\nFAIL', 'npm test'), edited('a.ts', pre)], None),
+    ('as many tests fail each time, without names - should refuse the third',
+     [BUG, post('Write', file_path='a.test.ts', content='test("x")'), *[edited('a.ts'), red('2 failing', 'npm test')] * 2, edited('a.ts', pre)],
+     '2 fixes in a row'),
+    ('two failed fixes with a script without words - should refuse the third',
+     [*PY, *[edited('a.py'), red('wrong: got 3', 'python3 a_test.py')] * 2, PY_FIX], '2 fixes in a row'),
+    ('script that passes without words in between - should allow',
+     [*PY, edited('a.py'), red('wrong', 'python3 a_test.py'), edited('a.py'), claude('fine', 'python3 a_test.py'),
+      edited('a.py'), red('wrong', 'python3 a_test.py'), PY_FIX], None),
+    ('test taken to the old code and back - should count as passed',
+     [BUG, WROTE_TEST, *TRY, edited('a.go'), claude(FAIL + PASS, 'git stash push a.go; go test ./...; git stash pop && go test ./...'), FIX], None),
+    ('runner only looked up - should not count',
+     [BUG, WROTE_TEST, *TRY, edited('a.go'), claude(FAIL, 'grep -rn "go test" docs | head'), FIX], None),
+    ('compile error in between - should not count', [BUG, WROTE_TEST, *TRY, edited('a.go'), red('FAIL a [build failed]'), FIX], None),
+    ('cause recorded - should allow', [*STUCK, claude('Recorded.', CAUSED), FIX], None),
+    ('cause without what it rules out - should refuse', [*STUCK, shell('bug-fix-guard.py --cause "x"')], 'needs both parts'),
+    ('print after two failed fixes - should allow', [*STUCK, pre('Edit', file_path='a.go', old_string='', new_string='\tfmt.Println("x")\n')], None),
+    ('test changed after two failed fixes - should allow', [*STUCK, EDIT_TEST], None),
+    ('next message of the user - should allow', [*STUCK, asked('Go on.'), FIX], None),
+    ('report of a helper - should still refuse', [*STUCK, asked(REPORT), FIX], '2 fixes in a row'),
+    ('same file through the shell - should refuse', [*STUCK, shell('sed -i s/a/b/ a.go')], '2 fixes in a row'),
+    ('other file through the shell - should allow', [*STUCK, shell('cp a.go b.go; cat > c.go <<E\nx\nE')], None),
+    ('file named in a commit message - should allow', [*STUCK, shell('git commit -m "move b.go -> a.go"')], None),
+    ('code before any test - should allow', [BUG, FIX], None),
+    ('source through the shell - should allow', [BUG, shell('cat > b.go <<E\nx\nE')], None),
+    ('end on a failing test - should allow', [*STUCK, stop('Fixed.')], None),
+    ('end with changes not tested - should allow', [BUG, WROTE_TEST, red(), FIXED, stop('Fixed.')], None),
+    ('hanging run - should allow the next call', [BUG, WROTE_TEST, red(HANG), shell('go test ./...')], None),
+    ('new wish after a proven fix - should be off',
+     [BUG, WROTE_TEST, red(), FIXED, claude(PASS), stop('Fixed. Shall I open a PR?'), asked('No. Add a flag.'), *STUCK[1:], FIX], None),
+]
+
+
+def real_go(*steps):
+    """Play steps in a Go module on disk, where only fixes are counted; True stands for --take-back."""
+    work, state = tempfile.mkdtemp(), tempfile.mkdtemp()
+    record = os.path.join(state, 'run', 'bug-fix-guard-s.json')
+    for name, text in (('go.mod', 'module a\n'), ('a.go', ADD), ('b/b.go', 'package b\n')):
+        os.makedirs(os.path.dirname(os.path.join(work, name)), exist_ok=True)
+        with open(os.path.join(work, name), 'w') as f:
+            f.write(text)
+    said = play([{**BUG, 'cwd': work}], state, BUG_FIX_GUARD='fixes')
+    for step in steps:
+        if step is True:
+            command = f'python3 {GUARD} --take-back {record}'
+            subprocess.run([sys.executable, GUARD, '--take-back', record], check=True, capture_output=True)
+            step = claude('As before.', command)
+        if isinstance(step, tuple):
+            path = os.path.join(work, step[0])
+            call = {'file_path': path, 'content': step[1]}
+            said = play([{**pre('Write', **call), 'cwd': work}], state, BUG_FIX_GUARD='fixes')
+            if said:
+                continue
+            with open(path, 'w') as f:
+                f.write(step[1])
+            step = post('Write', **call)
+        said = play([{**step, 'cwd': work}], state, BUG_FIX_GUARD='fixes')
+    return said
+
+
+def at_lines(*numbers):
+    return red('--- FAIL: TestAdd (0.00s)\n' + ''.join(f'    a_test.go:{number}: x\n' for number in numbers) + 'FAIL\n')
+
+
+STEPS_TEST = 'package a\n\nfunc TestAdd(t *testing.T) {\n%s\tt.Log("start")\n\tone(t)\n\ttwo(t)\n\tthree(t)\n}\n'
+SWAP = [('a.go', FIXED_ADD.replace('a + b', text)) for text in ('1', '2', '3', '4', '5')]
+MY_TEST = ('a_test.go', STEPS_TEST % '')
+B_PASSES = 'ok  \ta/b\t0.01s\n'
+GO_STUCK = [MY_TEST, at_lines(5), SWAP[0], at_lines(5), SWAP[1], at_lines(5)]
+ON_DISK = [
+    ('two failed fixes on disk - should refuse the third', [*GO_STUCK, SWAP[2]], '2 fixes in a row'),
+    ('line added above in the test between two fixes - should refuse the third',
+     [MY_TEST, at_lines(5), SWAP[0], ('a_test.go', STEPS_TEST % '\t// one\n'), at_lines(6), SWAP[1],
+      ('a_test.go', STEPS_TEST % '\t// one\n\t// two\n'), at_lines(7), SWAP[2]], '2 fixes in a row'),
+    ('two lines failing in turn - should refuse',
+     [MY_TEST, at_lines(5), SWAP[0], at_lines(6), SWAP[1], at_lines(5), SWAP[2], at_lines(6), SWAP[3]], '2 fixes in a row'),
+    ('test that logs and gets further each time - should allow',
+     [MY_TEST, at_lines(4, 5), SWAP[0], at_lines(4, 6), SWAP[1], at_lines(4, 7), SWAP[2]], None),
+    ('code taken back without a cause - should refuse', [*GO_STUCK, True, SWAP[2]], '2 fixes in a row'),
+    ('code taken back, then the shell - should refuse', [*GO_STUCK, True, shell('sed -i s/a/b/ a.go')], '2 fixes in a row'),
+    ('code taken back, cause recorded - should allow', [*GO_STUCK, True, claude('Recorded.', CAUSED), SWAP[2]], None),
+    ('green with the own package cut off - should allow', [*GO_STUCK, claude(B_PASSES, 'go test ./... 2>&1 | tail -1'), SWAP[2]], None),
+    ('another package green, cut - should refuse', [*GO_STUCK, claude(B_PASSES, 'go test ./b/... 2>&1 | tail -5'), SWAP[2]], '2 fixes in a row'),
+]
+
+
 def last_word(events):
     """Play the events; return what the guard tells the user about the last one."""
     state = tempfile.mkdtemp()
@@ -584,6 +856,11 @@ def main():
     failed = 0
     with ThreadPoolExecutor(8) as pool:
         cases = [(n, got, w) for (n, _, w), got in zip(CASES, pool.map(lambda case: play(case[1]), CASES))]
+    with ThreadPoolExecutor(8) as pool:
+        cases += [(f'only fixes: {n}', got, w) for (n, _, w), got in
+                  zip(ONLY_FIXES, pool.map(lambda case: play(case[1], BUG_FIX_GUARD='fixes'), ONLY_FIXES))]
+    with ThreadPoolExecutor(4) as pool:
+        cases += [(f'on disk: {n}', got, w) for (n, _, w), got in zip(ON_DISK, pool.map(lambda case: real_go(*case[1]), ON_DISK))]
     cases.append(('switched off - should allow', play([SKILL, FIX], BUG_FIX_GUARD='off'), None))
     cases.append(('own trigger - should switch on', play([asked('corrige isso'), FIX], BUG_FIX_TRIGGER='corrige'), 'No test'))
     cases.append(('trigger off - should stay off', play([asked('Fix the bug.'), FIX], BUG_FIX_TRIGGER='off'), None))
@@ -591,6 +868,7 @@ def main():
     cases.append(('let go - should tell the user it is not proven', last_word([*PROVEN, stop(), stop(), stop(), stop()]),
                   'Not proven'))
     cases.append(('proven end - should tell the user nothing', last_word([*PROVEN, FIXED, ran(PASS), stop()]), None))
+    cases.append(('edits side by side - should all be on record', side_by_side(), None))
     slow = [
         ('final test fails on the original code - should allow the end', partial(real_fix, SHOWS), None),
         ('final test passes on the original code - should refuse', partial(real_fix, BLIND), 'also pass on the original code'),

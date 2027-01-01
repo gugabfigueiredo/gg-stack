@@ -14,6 +14,9 @@ import re
 import sys
 
 DEFAULT = r'\b(save|record|lock(\s+in)?|update|keep)\b[^.?!\n]{0,30}\bplan\b'
+NOT_THE_USER = re.compile(r'\s*(?:<system-reminder[^>]*>\s*)?(?:Another Claude session sent a message|<(?:agent-message|task-notification|'
+                          r'teammate-message|cross-session-message)\b|This session is being continued from a previous)')
+ADDED_BY_HARNESS = re.compile(r'<(system-reminder|agent-message|task-notification)\b.*?</\1[^>]*>', re.S)
 NOTE = ('The human asked for the plan to be recorded. Write it as CATS with '
         '~/.agents/skills/plan/scripts/plan.sh: `open --task <slug>` prints the '
         'path of a fresh copy (the template for a new task), fold this into that '
@@ -26,7 +29,7 @@ def main():
         return
     payload = json.load(sys.stdin)
     prompt = payload.get('prompt') or payload.get('user_prompt') or payload.get('message') or ''
-    if re.search(pattern, prompt, re.IGNORECASE):
+    if not NOT_THE_USER.match(prompt) and re.search(pattern, ADDED_BY_HARNESS.sub('', prompt), re.IGNORECASE):
         print(NOTE)
 
 

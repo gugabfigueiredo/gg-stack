@@ -41,6 +41,14 @@
             "command": "\"$HOME/.agents/hooks/worktree-guard.py\""
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BUG_FIX_GUARD=\"${BUG_FIX_GUARD:-fixes}\" \"$HOME/.agents/hooks/bug-fix-guard.py\""
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -57,6 +65,14 @@
           {
             "type": "command",
             "command": "\"$HOME/.agents/hooks/update-approval.py\""
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BUG_FIX_GUARD=\"${BUG_FIX_GUARD:-fixes}\" \"$HOME/.agents/hooks/bug-fix-guard.py\""
           }
         ]
       }
@@ -78,6 +94,24 @@
           {
             "type": "command",
             "command": "\"$HOME/.agents/hooks/comment-guard.py\" --stop"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BUG_FIX_GUARD=\"${BUG_FIX_GUARD:-fixes}\" \"$HOME/.agents/hooks/bug-fix-guard.py\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BUG_FIX_GUARD=\"${BUG_FIX_GUARD:-fixes}\" \"$HOME/.agents/hooks/bug-fix-guard.py\""
           }
         ]
       }

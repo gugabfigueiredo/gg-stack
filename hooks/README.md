@@ -12,7 +12,7 @@ with the reason. None knows which agent it serves: `agy-adapter.py` and `goose-a
 | `skill-route-guard` | starting a branch or a PR by hand, merging a PR, a force-push | asks | yes | yes | yes |
 | `fresh-guard` | work in a checkout that is behind | yes | yes | no | yes |
 | `file-guard` | two sessions in one file, and writes from an old version | yes | no | no | no |
-| `bug-fix-guard` | fixing before a test fails, a third fix on the same idea, ending before the test passes | no | no | yes | no |
+| `bug-fix-guard` | fixing before a test fails, a third fix on the same idea, ending before the test passes | third fix only | third fix only | yes | no |
 | `plan-gate` | a plan in plan mode that isn't CATS | yes | no | no | no |
 
 Not guards: `session-digest.sh` tells where the repo stands, `plan-trigger.py` reminds of the plan
@@ -34,5 +34,12 @@ person to ask (`agy -p`); a session in its own window wasn't tried.
 
 Every guard is meant for every agent. A "no" above is work still to do. So is one half of a "yes":
 in Antigravity `skill-route-guard` sees shell commands, not a merge through a tool of an MCP server.
+
+`bug-fix-guard` is quiet until the user asks for a fix or the agent loads the `bug-fix` skill. In Claude Code
+and Codex it does one thing: after two fixes in a row that leave the same test failing, the files of those
+fixes stay as they are until the agent records a different cause. In Goose, which runs small models, it also asks for a failing
+test first and checks the end. `BUG_FIX_GUARD=auto` gives Claude Code and Codex all of it, `off` nothing. It
+doesn't count tests run in the background or by a helper, failures whose test isn't named in the output, and
+fixes made through the shell.
 
 Tests: `test/all.py hooks`. A guard fails open: when it breaks, work goes on. Goose is the exception.

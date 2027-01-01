@@ -34,6 +34,10 @@
           {
             "type": "command",
             "command": "\"$HOME/.agents/hooks/file-guard.py\""
+          },
+          {
+            "type": "command",
+            "command": "BUG_FIX_GUARD=\"${BUG_FIX_GUARD:-fixes}\" \"$HOME/.agents/hooks/bug-fix-guard.py\""
           }
         ]
       }
@@ -53,6 +57,15 @@
           {
             "type": "command",
             "command": "\"$HOME/.agents/hooks/worktree-guard.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|Bash|Skill|Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BUG_FIX_GUARD=\"${BUG_FIX_GUARD:-fixes}\" \"$HOME/.agents/hooks/bug-fix-guard.py\""
           }
         ]
       },
@@ -137,6 +150,10 @@
           {
             "type": "command",
             "command": "\"$HOME/.agents/hooks/file-guard.py\""
+          },
+          {
+            "type": "command",
+            "command": "BUG_FIX_GUARD=\"${BUG_FIX_GUARD:-fixes}\" \"$HOME/.agents/hooks/bug-fix-guard.py\""
           }
         ]
       }
@@ -148,6 +165,10 @@
           {
             "type": "command",
             "command": "\"$HOME/.agents/hooks/file-guard.py\""
+          },
+          {
+            "type": "command",
+            "command": "BUG_FIX_GUARD=\"${BUG_FIX_GUARD:-fixes}\" \"$HOME/.agents/hooks/bug-fix-guard.py\""
           }
         ]
       }
@@ -162,6 +183,10 @@
           {
             "type": "command",
             "command": "\"$HOME/.agents/hooks/file-guard.py\""
+          },
+          {
+            "type": "command",
+            "command": "BUG_FIX_GUARD=\"${BUG_FIX_GUARD:-fixes}\" \"$HOME/.agents/hooks/bug-fix-guard.py\""
           }
         ]
       }

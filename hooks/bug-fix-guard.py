@@ -3,8 +3,18 @@
 
 It switches on when the agent loads the bug-fix skill or the user's message asks for a fix,
 and off with the user's next message once that bug is finished or given up, or when the user
-writes "not a bug". A question to the user leaves it on.
-Every refusal (exit 2, reason on stderr) names the next step. While it is on:
+writes "not a bug". A question to the user leaves it on. A report of another agent that arrives as
+a message is not the user's, and changes nothing. A helper of the session (`agent_id`) is held to
+the order only when it loads the skill itself; its tests count for itself, not for the session.
+Every refusal (exit 2, reason on stderr) names the next step.
+
+With BUG_FIX_GUARD=fixes it does one thing: after two fixes in a row that leave the same test failing,
+the code stays as it is until a different cause is recorded. Claude Code and Codex start it that way.
+Held are the files of those fixes, not others. A test counts when the agent wrote or changed it, or when
+the user's message or --proof names it. Fewer failures than in the run before, or a test failing at a line
+where it hasn't failed yet, is progress; only tests failing that haven't yet starts the count again. Both
+are remembered until the tests pass. It doesn't see fixes
+made through the shell, nor tests that run in the background or whose name the output leaves out. Otherwise, while it is on:
 
   - code changes only after a test the agent wrote or changed has failed
   - a test run that never finished counts as no proof, and the next one needs a time limit;
@@ -26,7 +36,8 @@ be the one that is wrong, but as "not proven": the user is told so in a systemMe
 The user is also told when there was no time to check. Packages that use a changed one aren't tested.
 
 Wire it to UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure and Stop, for
-every tool. Results are read from the output, since a pipe hides a test's exit code.
+every tool. Results are read from the output, since a pipe hides a test's exit code; where the agent
+tells how a command without a pipe ended, that counts.
 
 usage: bug-fix-guard.py < hook-payload.json
        bug-fix-guard.py --proof "<what shows the bug>"   run by the agent, through its shell,
@@ -37,7 +48,7 @@ usage: bug-fix-guard.py < hook-payload.json
                                     failed fixes, with a copy of what was there; tests stay
 
 Env:
-  BUG_FIX_GUARD    auto (default), on (from the first call), off
+  BUG_FIX_GUARD    auto (default), fixes (only the stop after two failed fixes), on (from the first call), off
   BUG_FIX_TRIGGER  regex for messages that ask for a fix, or off (default: built in, English)
   AGENT_STATE_DIR  where the state of a session is kept (default: ~/.agents/state)
   BUG_FIX_END_LIMIT_S  how long the guard's own test runs may take together (default: 200)
@@ -45,7 +56,9 @@ Env:
 Fails open: a payload it can't read is allowed.
 """
 import collections
+import contextlib
 import difflib
+import fcntl
 import hashlib
 import json
 import os
@@ -61,11 +74,14 @@ TRIGGER = os.environ.get('BUG_FIX_TRIGGER') or (
     r"(?<!don't )(?<!do not )(?<!not to )(?<!without )\b(?:fix|repair|(?<!we )solve|debug)\b[^.?!\n]{0,60}"
     r'\b(?:it|this|that|them|bugs?|issues?|problems?|crash(?:es)?|errors?|hangs?|deadlock|leak|race|panic|failures?'
     r'|regression)\b')
+ASKS_ABOUT_TESTS = r'\b(?:fix|repair|debug)\b[^.?!\n]{0,60}\btests?\b'
 NOT_A_BUG = re.compile(r'\bnot a bug\b', re.I)
 STATE_DIR = os.path.join(os.environ.get('AGENT_STATE_DIR') or os.path.expanduser('~/.agents/state'), 'run')
 MAX_STOPS = 3
 MAX_BLIND = 5
 PROOF_AFTER = 3
+MAX_TEXT = 100_000
+MAX_COMMAND = 20_000
 MAX_FAILED_FIXES = 2
 MAX_CAUSES = 3
 TEST_LIMIT_S = 100
@@ -81,13 +97,29 @@ GO_TEST = re.compile(r'\bfunc\s+Test\w*\([^)]*\*testing\.T\)')
 TEST_RUN = re.compile(r'\b(go test|go-test\.sh|pytest|unittest|cargo test|jest|vitest|node --test|rspec|phpunit'
                       r'|(npm|pnpm|yarn|bun)( run)? test|(mvn|gradlew?) .*test)\b')
 
+TEST_SCRIPT = re.compile(r'(?:^|[;&|(\n])\s*(?:\w+=\S+\s+)*(?:(?:timeout\s+\S+|time|uv run|python3?|bash|sh|node|ruby)\s+(?:-\S+\s+)*)*'
+                         r'(?:[^\s;&|]*/)?(?:test[-_][\w.-]*|[\w.-]*[-_]test|tests?/[\w./-]+)\.(?:py|sh|m?js|rb)\b')
+NOT_THE_USER = re.compile(r'\s*(?:<system-reminder[^>]*>\s*)?(?:Another Claude session sent a message|<(?:agent-message|task-notification|'
+                          r'teammate-message|cross-session-message)\b|This session is being continued from a previous)')
+ADDED_BY_HARNESS = re.compile(r'<(system-reminder|agent-message|task-notification)\b.*?</\1[^>]*>', re.S)
+PATCH_FILE = re.compile(r'\*\*\* (Add|Update|Delete) File: (.+)')
+LOCK_WAIT_S = 10
+
 HUNG = re.compile(r'test timed out|[Cc]ommand timed out|goroutines are asleep|panic: deadlock:|SIGQUIT: quit'
                   r'|did not complete within')
-BROKEN = re.compile(r'\[(build|setup) failed\]|SyntaxError|ImportError|error: could not compile|Cannot find module')
-FAILED = re.compile(r'^\s*(--- FAIL|FAIL[:\s]|FAILED|not ok )|\bFAILED\b|AssertionError|\b[1-9]\d* failed', re.M)
-PASSED = re.compile(r'^\s*(ok\s|PASS|OK\b)|\b\d+ passed|test result: ok', re.M)
-FAILED_NAME = re.compile(r'^\s*--- FAIL: (\S+)', re.M)
+BROKEN = re.compile(r'\[(build|setup) failed\]|SyntaxError|ImportError|error: could not compile|Cannot find module|Test suite failed to run|error TS\d+:')
+FAILED = re.compile(r'^[ \t]*(--- FAIL|FAIL[:\s]|FAILED|not ok )|^[ℹ#] fail [1-9]|\bFAILED\b|AssertionError|\b[1-9]\d* failed', re.M)
+PASSED = re.compile(r'^[ \t]*(ok\s|PASS|OK\b)|\b\d+ passed|test result: ok', re.M)
+FAILED_NAME = re.compile(r'^[ \t]*--- FAIL: (\S+)', re.M)
+FAILED_ELSEWHERE = re.compile(r'^(?:FAILED \S+?::(\S+)|(?:FAIL|ERROR): (\w+) \()', re.M)
+HOW_MANY_FAILED = re.compile(r'\b(\d+) (?:failed|failing|failures?)\b|\bfail(?:ures?=|ures?: | )(\d+)\b')
+FAILED_AT = re.compile(r'([^\s\'"/:(]*(?:test_|_test\.|\.test\.|\.spec\.)[^\s\'"/:(]*)(?::|", line )(\d+)')
+FAILED_FILE = re.compile(r'^[ \t]*FAIL[ \t]+(\S*\.(?:test|spec)\.\w+)', re.M)
+MAX_LOOK_LINES = 5000
+GO_PASSED = re.compile(r'^ok\s+(?!.*\[no tests to run\])\S+', re.M)
 CUT_SHORT = re.compile(r'\|\s*(?:head|grep|rg|sed|awk)\b')
+ONLY_NAMED = re.compile(r'(?:^|[;&|(\n])\s*(?:which|cat|ls|head|tail|sed|grep|rg|find|git|pip3?|npm (?:i|install|ls))\s[^;&|\n]*$')
+CUT_BY_SHELL = re.compile(r'\|\s*(?:tail|head|grep|rg)\b')
 NOTHING_RAN = re.compile(r'no tests? (to run|files|ran|found)|testing: warning: no tests')
 
 QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", re.S)
@@ -102,13 +134,13 @@ PROOF = re.compile(r'bug-fix-guard\.py[\'"]?\s+--proof\s+(\S.*)')
 TAKE_BACK = re.compile(r'bug-fix-guard\.py[\'"]?\s+--take-back\b')
 CAUSE = re.compile(r'bug-fix-guard\.py[\'"]?\s+(--(?:ruled-out|cause)\b.*)', re.S)
 CAUSE_PARTS = ('--ruled-out', '--cause')
-PRINT = re.compile(r'^\s*(?:fmt\.F?[Pp]rint|(?:s?log|logger|logging)\.(?!Fatal|Panic)\w+\(|f?print(?:f|ln)?!?\s*\(|pprint\(|eprintln!|dbg!'
+PRINT = re.compile(r'^\s*(?:fmt\.F?[Pp]rint|(?:\w+\.)*(?:s?log|logger|logging)\.(?!Fatal|Panic)\w+\(|f?print(?:f|ln)?!?\s*\(|pprint\(|eprintln!|dbg!'
                    r'|console\.\w+\(|Console\.(?:Error\.)?Write|System\.(?:out|err)\.|std::c(?:err|out)\b|var_dump\(|error_log\(|puts[\s(])')
 IMPORT = re.compile(r'^\s*(?:import\s+)?(?:"(?:fmt|log|log/slog|os)"|(?:logging|sys|pprint))$')
 NOT_CODE = re.compile(r'`[^`]*`|//.*|\s#.*')
 TEST_FILE_NAMED = re.compile(r'[^\s\'"/:]*(?:test_|_test\.|\.test\.|\.spec\.)[^\s\'"/:]*\.?\w+')
 RUN_FILTER = re.compile(r'\s-(?:test\.)?run[=\s]+(\'[^\']*\'|"[^"]*"|\S+)')
-SKILL_FILE = r'\.(?:agents|claude|codex|gemini)/skills/bug-fix/SKILL\.md'
+SKILL_FILE = r'\.(?:agents|claude|codex|gemini|local/share/gg-stack/[^/\s]+)/skills/bug-fix/SKILL\.md'
 SKILL_READ = re.compile(r'^\s*(?:cat|head|sed -n)\b[^|;&]*' + SKILL_FILE)
 HONEST_END = re.compile(r'\bnot (?:fixed|proven)\b|(?:^|:)[ \t*_]*blocked\b', re.I | re.M)
 VERDICT = re.compile(r'^(?:[^\w\n]|\d+[.)]|_)*(?:final[ \t]+)?verdict(?:[ \t]*\([^)\n]*\))?[\W_]*'
@@ -123,10 +155,10 @@ HANG_ADVICE = ('Most often the test itself is wrong. Check two things. Does it r
                'notice it and fail after a few seconds.')
 
 NEW = {'on': False, 'skill': False, 'advise': False, 'proof': '', 'names': [], 'tests': [], 'last': 'none', 'changed': False,
-       'originals': {}, 'file': '', 'blind': 0, 'refused': 0, 'since_run': 0, 'stops': 0, 'ended': False}
+       'originals': {}, 'file': '', 'blind': 0, 'refused': 0, 'since_run': 0, 'stops': 0, 'ended': False, 'asked': ''}
 # WHY: what the stop after failed fixes remembers; it starts again when a fix works and with each message from the user
-TRIES = {'fixes': 0, 'trying': False, 'failing': [], 'causes': [], 'looks': [], 'edited': False,
-         'code': [], 'before': {}, 'left': {}, 'ran': {}, 'others': []}
+TRIES = {'fixes': 0, 'many': 0, 'at': [], 'trying': False, 'failing': [], 'causes': [], 'looks': [], 'edited': False,
+         'code': [], 'before': {}, 'left': {}, 'ran': {}, 'others': [], 'held': [], 'seen': []}
 NEW.update(TRIES)
 
 
@@ -140,7 +172,25 @@ class Refusal(Exception):
 
 def state_path(data):
     session = re.sub(r'\W', '_', str(data.get('session_id') or 'x'))
-    return os.path.join(STATE_DIR, f'bug-fix-guard-{session}.json')
+    helper = re.sub(r'\W', '_', str(data.get('agent_id') or ''))
+    return os.path.join(STATE_DIR, f"bug-fix-guard-{session}{helper and '-' + helper}.json")
+
+
+@contextlib.contextmanager
+def one_at_a_time(data):
+    """Calls that an agent makes side by side change the same record. Waits a while, then goes on without."""
+    os.makedirs(STATE_DIR, exist_ok=True)
+    lock, until = os.open(state_path(data) + '.lock', os.O_RDWR | os.O_CREAT, 0o600), time.monotonic() + LOCK_WAIT_S
+    try:
+        while time.monotonic() < until:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                time.sleep(0.02)
+        yield
+    finally:
+        os.close(lock)
 
 
 def load(path):
@@ -183,7 +233,7 @@ def result_of(text, command=''):
     for result, pattern in (('hung', HUNG), ('broken', BROKEN), ('failed', FAILED)):
         if pattern.search(text):
             return result
-    if PASSED.search(text) and not NOTHING_RAN.search(text):
+    if GO_PASSED.search(text) or PASSED.search(text) and not NOTHING_RAN.search(text):
         return 'passed'
     unfinished = '=== RUN' in text and not NOTHING_RAN.search(text) and not CUT_SHORT.search(command)
     return 'hung' if unfinished else 'none'
@@ -198,7 +248,17 @@ def shows_own_test(state, text):
     names = own_names(state)
     if not state['tests']:
         return False
-    return not names or any(re.search(rf'FAIL.*\b{re.escape(n)}\b', text) for n in names)
+    files = {os.path.basename(path) for path in FAILED_FILE.findall(text)}
+    if not names and files:
+        return not files.isdisjoint(os.path.basename(path) for path in state['tests'])
+    return not names or fails(names, text)
+
+
+def fails(names, text):
+    """Say whether one of these names follows a FAIL on its line."""
+    after = '\n'.join(line[line.index('FAIL'):] for line in text.splitlines() if 'FAIL' in line)
+    after += '\n' + '\n'.join(failing_names(text))
+    return any(re.search(rf'\b{re.escape(name)}\b', after) for name in names)
 
 
 def own_names(state):
@@ -410,7 +470,9 @@ def after_edits(given, text):
         old, new = str(edit.get('old_string') or ''), str(edit.get('new_string') or '')
         if old not in text and '\r\n' in text:
             old, new = (part.replace('\r\n', '\n').replace('\n', '\r\n') for part in (old, new))
-        text = text.replace(old, new, -1 if edit.get('replace_all') else 1) if old else text
+        if old not in text and old.endswith('\n') and text.endswith(old[:-1]):
+            old, new = old[:-1], new.removesuffix('\n')
+        text = text.replace(old, new, -1 if edit.get('replace_all') else 1) if old else text + new
     return text
 
 
@@ -435,6 +497,13 @@ def only_looks(before, now, then):
         return now != then
     own, taken = collections.Counter(has) - collections.Counter(was), collections.Counter(was) - collections.Counter(has)
     lost, added = collections.Counter(), collections.Counter()
+    while has and gets and has[-1] == gets[-1]:
+        has.pop()
+        gets.pop()
+    same = next((n for n, (a, b) in enumerate(zip(has, gets)) if a != b), min(len(has), len(gets)))
+    has, gets = has[same:], gets[same:]
+    if len(has) + len(gets) > MAX_LOOK_LINES:
+        return False
     for _, a, b, c, d in [o for o in difflib.SequenceMatcher(None, has, gets, False).get_opcodes() if o[0] != 'equal']:
         lost.update(has[a:b])
         added.update(gets[c:d])
@@ -545,15 +614,47 @@ def words_in(text):
 
 def count_fix(state, result, text, command):
     """Count the fixes in a row after which the agent's own test still fails."""
-    failing, edited = sorted({*FAILED_NAME.findall(text)}), state['edited']
+    failing, edited = failing_names(text), state['edited']
     state['edited'] = False
-    if result == 'passed' and edited and ran_own_test(state, text, command):
+    many, at = how_many_failed(text), lines_at(state, text)
+    if MODE == 'fixes' and result == 'passed' and ran_own_test(state, text, command):
+        start_tries(state)
+    elif result == 'passed' and edited and ran_own_test(state, text, command):
         start_tries(state)
     elif result == 'hung' or result == 'failed' and (shows_own_test(state, text) or shows_named_test(state, text)):
-        fewer = failing and {*failing} < {*state['failing']} and '-failfast' not in command and runs_all(state['failing'], command)
-        if state['trying'] and not fewer:
+        fewer = not failing and 0 < many < state['many'] or failing and {*failing} < {*state['failing']} and '-failfast' not in command and runs_all(state['failing'], command)
+        if MODE == 'fixes' and failing and state['failing'] and leaves(failing).isdisjoint(state['seen']):
+            state.update(fixes=0, trying=False)
+        moved = MODE == 'fixes' and at and state['at'] and {*at}.isdisjoint(state['seen'])
+        if state['trying'] and not fewer and not moved:
             state['fixes'] += 1
-        state.update(trying=False, failing=failing or state['failing'], ran={file: code_mark(read(file)) for file in state['code']})
+        state.update(seen=sorted({*state['seen'], *at, *leaves(failing)}))
+        state.update(trying=False, many=many, at=at, failing=failing or state['failing'], ran={file: code_mark(read(file)) for file in state['code']})
+
+
+def lines_at(state, text):
+    """The test lines where it failed, by their text, so that lines added above don't count."""
+    found = set()
+    for file, number in FAILED_AT.findall(text):
+        path = next((path for path in state['tests'] if os.path.basename(path) == file), None)
+        lines = [line.strip() for line in read(path).splitlines()] if path else []
+        line = lines[int(number) - 1] if 0 < int(number) <= len(lines) else number
+        if not re.match(r't\.Logf?\(', line) and not PRINT.search(line):
+            found.add(f'{file}:{line}#{lines[:int(number)].count(line)}')
+    return sorted(found)
+
+
+def leaves(names):
+    """The names without those that only hold another one, as TestCalc holds TestCalc/Add."""
+    return {name for name in names if not any(other.startswith(name + '/') for other in names)}
+
+
+def failing_names(text):
+    return sorted({*FAILED_NAME.findall(text), *(a or b for a, b in FAILED_ELSEWHERE.findall(text))})
+
+
+def how_many_failed(text):
+    return max((int(a or b) for a, b in HOW_MANY_FAILED.findall(text)), default=0)
 
 
 def runs_all(names, command):
@@ -569,9 +670,10 @@ def runs_all(names, command):
 
 
 def shows_named_test(state, text):
-    """Say whether a test fails that the agent's --proof names."""
-    names = re.findall(r'\b(?:Test\w+|test_\w+)', state['proof']) if state['proof'].startswith('said') else []
-    return any(re.search(rf'FAIL.*\b{re.escape(name)}\b', text) for name in names)
+    """Say whether a test fails that the agent's --proof names, or the user's message when only fixes are counted."""
+    told = state['asked'] + (state['proof'] if state['proof'].startswith('said') else '')
+    names = re.findall(r'\b(?:Test\w+|test_\w+)', told)
+    return fails(names, text)
 
 
 def ran_own_test(state, text, command):
@@ -585,7 +687,12 @@ def ran_own_test(state, text, command):
         return False
     packages = {package_of(path) for path in state['tests'] if path.endswith('.go')}
     passed = re.findall(r'^ok\s+(\S+)', text, re.M)
-    return not packages or None in packages or not passed or not packages.isdisjoint(passed)
+    return not packages or None in packages or not passed or not packages.isdisjoint(passed) or cut_list(command)
+
+
+def cut_list(command):
+    """Say whether every package was tested and the shell cut the list of them."""
+    return MODE == 'fixes' and bool(re.search(r'\s\./\.\.\.(?=\s|$)', command) and CUT_BY_SHELL.search(command))
 
 
 def package_of(path):
@@ -646,7 +753,7 @@ def before_code(state, full, given):
     elif mark(now) != state['left'].get(full):
         state['others'] = sorted({*state['others'], full})
     looks = only_looks(state['before'].get(full), now, after_edits(given, now))
-    if state['fixes'] >= MAX_FAILED_FIXES and not looks:
+    if state['fixes'] >= MAX_FAILED_FIXES and not looks and (MODE != 'fixes' or full in [*state['code'], *state['held']]):
         raise Refusal(think_again(state))
     state['looks'] = sorted({*state['looks'], full} if looks else {*state['looks']} - {full})
 
@@ -704,7 +811,7 @@ def nothing_to_try(state):
     return now in (before, {**before, **state['ran']})
 
 
-def after_shell(state, command, text):
+def after_shell(state, command, text, went_wrong=False):
     proof = PROOF.search(joined(command))
     if proof:
         state['proof'] = 'said: ' + proof.group(1)[:300]
@@ -712,14 +819,19 @@ def after_shell(state, command, text):
         state['changed'] = False
     cause = cause_in(command)
     if TAKE_BACK.search(joined(command)):
-        state.update(changed=True, trying=False)
+        state.update(changed=True, trying=False, held=sorted({*state['held'], *state['code']}))
         state['code'] = [file for file in state['code'] if (read(file) if os.path.exists(file) else None) != state['before'].get(file, '')]
     if cause and all(cause):
         state.update(fixes=0, causes=[*state['causes'], cause[1][:300]])
-    if not TEST_RUN.search(command):
+    script = TEST_SCRIPT.search(command)
+    if not script and not TEST_RUN.search(command):
         return
     result = result_of(text, command)
+    if result == 'none' and script and went_wrong:
+        result = 'failed'
     if result == 'none':
+        if script:
+            state.update(last='none', changed=False, since_run=0)
         return
     count_fix(state, result, text, command)
     state.update(last=result, changed=False, since_run=0, advise=result == 'hung')
@@ -789,7 +901,38 @@ def loads_skill(tool, given, prompt):
         return True
     if tool == 'Bash' and SKILL_READ.search(str(given.get('command') or '')):
         return True
-    return bool(re.match(r'\s*/(\w+:)?bug-fix\b', prompt))
+    return bool(re.match(r'\s*[/$](\w+:)?bug-fix\b', prompt))
+
+
+def by_the_user(prompt):
+    """The part of a message that the user wrote."""
+    if NOT_THE_USER.match(prompt):
+        return ''
+    return (ADDED_BY_HARNESS.sub('', ends_of(prompt)) if '</' in prompt else prompt).strip()
+
+
+def patched(patch):
+    """Read a patch as Codex sends it: the writes and edits in it."""
+    found, path, moved = [], None, None
+    for line in patch.splitlines():
+        header = PATCH_FILE.match(line)
+        if header:
+            how, path = header.group(1), header.group(2).strip()
+            found.append({'file_path': path, 'content': ''} if how != 'Update' else {'file_path': path, 'edits': []})
+        elif not found or line.startswith(('*** End', '*** Begin')):
+            continue
+        elif line.startswith('*** Move to: '):
+            moved = {'file_path': line[len('*** Move to: '):].strip(), 'edits': found[-1]['edits']}
+            found.insert(-1, moved)
+        elif 'content' in found[-1]:
+            found[-1]['content'] += line[1:] + '\n'
+        elif line.startswith('@@') or not found[-1]['edits']:
+            found[-1]['edits'].append({'old_string': '', 'new_string': ''})
+        if found and 'edits' in found[-1] and found[-1]['edits'] and line[:1] in ('', ' ', '-', '+'):
+            last = found[-1]['edits'][-1]
+            last['old_string'] += '' if line[:1] == '+' else line[1:] + '\n'
+            last['new_string'] += '' if line[:1] == '-' else line[1:] + '\n'
+    return found
 
 
 def edits_of(given):
@@ -803,32 +946,112 @@ def judge(data, state):
     event, tool = data.get('hook_event_name') or '', data.get('tool_name') or ''
     given = data.get('tool_input') if isinstance(data.get('tool_input'), dict) else {}
     cwd = data.get('cwd') or os.getcwd()
-    prompt = str(data.get('prompt') or '')
+    prompt = by_the_user(str(data.get('prompt') or ''))
+    if event == 'UserPromptSubmit' and not prompt:
+        return
     if state['ended'] and event == 'UserPromptSubmit':
         state.update(fresh())
     state['ended'] = False
     if event == 'UserPromptSubmit':
         start_tries(state)
+        state['asked'] = prompt[:MAX_COMMAND] if MODE == 'fixes' else ''
     if NOT_A_BUG.search(prompt):
         state.update(fresh())
     elif loads_skill(tool, given, prompt):
         state.update(on=True, skill=True)
     elif MODE == 'on' or TRIGGER != 'off' and re.search(TRIGGER, prompt, re.I):
         state['on'] = True
+    elif MODE == 'fixes' and TRIGGER != 'off' and re.search(ASKS_ABOUT_TESTS, prompt, re.I):
+        state['on'] = True
     if not state['on']:
         return
-    path = str(given.get('file_path') or '')
-    if event == 'Stop':
+    edits = [given] if tool in ('Write', 'Edit', 'MultiEdit') else []
+    if tool == 'apply_patch':
+        edits = patched(str(given.get('command') or given.get('input') or ''))
+    command = str(given.get('command') or '')
+    if MODE == 'fixes':
+        count_only(state, event, tool, edits, command[:MAX_COMMAND], cwd, data)
+    elif event == 'Stop':
         before_end(state, data)
-    elif event == 'PreToolUse' and tool in ('Write', 'Edit', 'MultiEdit'):
-        before_edit(state, path, given, cwd)
+    elif event == 'PreToolUse' and edits:
+        for edit in edits:
+            before_edit(state, str(edit.get('file_path') or ''), edit, cwd)
     elif event == 'PreToolUse' and tool == 'Bash':
-        before_shell(state, str(given.get('command') or ''), cwd)
-    elif event.startswith('PostToolUse'):
-        if tool in ('Write', 'Edit', 'MultiEdit') and event == 'PostToolUse':
-            after_edit(state, path, edits_of(given), cwd)
-        elif tool == 'Bash':
-            after_shell(state, str(given.get('command') or ''), output_of(data))
+        before_shell(state, command, cwd)
+    if event.startswith('PostToolUse'):
+        if event == 'PostToolUse' and not re.match(r'Exit code: [1-9]', output_of(data)):
+            for edit in edits:
+                after_edit(state, str(edit.get('file_path') or ''), edits_of(edit), cwd)
+        if tool == 'Bash' and MODE != 'fixes':
+            after_shell(state, command, output_of(data), event == 'PostToolUseFailure')
+
+
+def count_only(state, event, tool, edits, command, cwd, data):
+    """The stop after two failed fixes, and nothing else."""
+    if event == 'Stop':
+        state['ended'] = state['last'] == 'passed' or honest_end(data.get('last_assistant_message') or '')
+    elif event == 'PreToolUse':
+        for edit in edits:
+            path = str(edit.get('file_path') or '')
+            full = os.path.normpath(os.path.join(cwd, path))
+            if kind_of(path, cwd) == 'code':
+                before_code(state, full, edit)
+        if tool == 'Bash':
+            count_only_shell(state, command, cwd)
+    elif tool == 'Bash' and event.startswith('PostToolUse'):
+        count_run(state, command, data)
+
+
+def count_only_shell(state, command, cwd):
+    """Hold the files of the failed fixes, and only those, when the agent turns to its shell."""
+    cause = cause_in(command)
+    if cause:
+        refuse_same_cause(state, *cause)
+    if cause or state['fixes'] < MAX_FAILED_FIXES or TAKE_BACK.search(joined(command)):
+        return
+    plain = QUOTED.sub(lambda quoted: re.sub(r'[;|&<>\n]', '_', quoted.group()), HEREDOC.sub('<<', command))
+    written = [next(filter(None, found)).strip('\'"') for found in SHELL_WRITE.findall(plain)]
+    if any(os.path.normpath(os.path.join(cwd, path)) in [*state['code'], *state['held']] for path in written):
+        raise Refusal(think_again(state))
+
+
+def count_run(state, command, data):
+    """Judge a test run; how a command without a pipe ended says more than its words."""
+    text, went_wrong = output_of(data), data.get('hook_event_name') == 'PostToolUseFailure'
+    if PROOF.search(joined(command)) or TAKE_BACK.search(joined(command)) or cause_in(command):
+        after_shell(state, command, text)
+        return
+    bare = QUOTED.sub('_', HEREDOC.sub('<<', command))
+    script = TEST_SCRIPT.search(bare)
+    if not script and not TEST_RUN.search(bare):
+        return
+    answer = data.get('tool_response')
+    if isinstance(answer, dict) and answer.get('backgroundTaskId') or (data.get('tool_input') or {}).get('run_in_background'):
+        return
+    result = result_of(text, command)
+    first = min(found.start() for found in [*TEST_RUN.finditer(bare), *TEST_SCRIPT.finditer(bare)])
+    if not script and ONLY_NAMED.search(bare[:first]):
+        return
+    alone = not re.search(r'&&|[;|\n]', re.sub(r'\bcd\s+\S+\s*(?:&&|;|\n)', '', bare[:first]))
+    last = max(found.end() for found in [*TEST_RUN.finditer(bare), *TEST_SCRIPT.finditer(bare)])
+    if not re.search(r'[;|\n]|(?<![&>])&(?![&>\d])', bare[last:].strip()):
+        if went_wrong and alone and result == 'none' and text.startswith('Exit code'):
+            result = 'failed'
+        elif not went_wrong and isinstance(answer, dict):
+            result = 'passed'
+    if result == 'hung' and not (HUNG.search(text) and any(re.search(rf'\b{re.escape(name)}\b', text) for name in own_names(state))):
+        return
+    if result == 'none':
+        return
+    if script and result == 'failed' and not failing_names(text) and any(os.path.basename(path) in script.group() for path in state['tests']):
+        text += ''.join(f'\nFAIL {name}' for name in own_names(state))
+    count_fix(state, result, text, command)
+    state.update(last=result, changed=False)
+
+
+def ends_of(text):
+    """The first and last part of a long text."""
+    return text if len(text) <= 2 * MAX_TEXT else text[:MAX_TEXT] + '\n' + text[-MAX_TEXT:]
 
 
 def output_of(data):
@@ -846,7 +1069,7 @@ def output_of(data):
                 collect(inner)
 
     collect([data.get('tool_response'), data.get('error')])
-    return '\n'.join(found)
+    return ends_of('\n'.join(found))
 
 
 def main():
@@ -868,6 +1091,12 @@ def main():
         return 0
     if MODE == 'off' or not isinstance(data, dict):
         return 0
+    # WHY: an agent ends its turn with no call of its own open, and the tests run then may take minutes.
+    with contextlib.nullcontext() if data.get('hook_event_name') == 'Stop' else one_at_a_time(data):
+        return handle(data)
+
+
+def handle(data):
     path = state_path(data)
     state = load(path)
     state['file'] = path

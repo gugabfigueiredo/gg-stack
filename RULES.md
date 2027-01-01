@@ -48,7 +48,7 @@ Which agent runs which guard: [hooks/README.md](hooks/README.md).
 | A branch or PR starts through its skill; merging and force-pushing are for people | `skill-route-guard.py` | asks or stops | `hooks/skill-route-guard_test.py` |
 | Work from the latest default branch | `fresh-guard.py` | stops | `hooks/fresh-guard_test.py` |
 | One session in a file, no write from an old version | `file-guard.py` | stops | `hooks/file-guard_test.py` |
-| A test fails before the fix and passes after it; after two failed fixes, another cause first | `bug-fix-guard.py` | stops | `hooks/bug-fix-guard_test.py` |
+| After two failed fixes, another cause first; in Goose also: a test fails before the fix and passes after it | `bug-fix-guard.py` | stops | `hooks/bug-fix-guard_test.py` |
 | A plan made in plan mode has the CATS shape | `plan-gate.sh` | stops | `test/setup_test.py` |
 
 ## Cards, PRs and messages
