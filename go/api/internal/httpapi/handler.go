@@ -63,7 +63,7 @@ func (h *Handler) ready(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
 	defer cancel()
 	if err := h.db.Ping(ctx); err != nil {
-		h.log.ErrorContext(ctx, "not ready", "err", err)
+		h.log.ErrorContext(ctx, "not ready", "error", err)
 		writeJSON(w, http.StatusServiceUnavailable, bookmarkapi.ErrorResponse{Error: "database unavailable"})
 		return
 	}
@@ -242,7 +242,7 @@ func statusOf(err error) int {
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	status := statusOf(err)
 	if status == http.StatusInternalServerError {
-		h.log.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		h.log.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 		writeJSON(w, status, bookmarkapi.ErrorResponse{Error: "internal error"})
 		return
 	}

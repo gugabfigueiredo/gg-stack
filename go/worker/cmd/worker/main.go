@@ -48,7 +48,7 @@ func work(ctx context.Context, cfg config, log *slog.Logger) {
 		n, err := refresher.Refresh(ctx, cfg.Batch)
 		switch {
 		case err != nil && ctx.Err() == nil:
-			log.ErrorContext(ctx, "title refresh failed", "err", err)
+			log.ErrorContext(ctx, "title refresh failed", "error", err)
 		case n > 0:
 			log.InfoContext(ctx, "titles refreshed", "count", n)
 		}

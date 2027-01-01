@@ -69,7 +69,7 @@ func (s *Service) Add(ctx context.Context, rawURL string) (Bookmark, error) {
 	bm := Bookmark{URL: u.String(), Title: u.Host, CreatedAt: now}
 	if title, err := s.fetcher.Title(ctx, bm.URL); err != nil {
 		// WHY: a page without a reachable title is still worth bookmarking; the host stands in until its title is set.
-		s.log.WarnContext(ctx, "title fetch deferred", "url", bm.URL, "err", err)
+		s.log.WarnContext(ctx, "title fetch deferred", "url", bm.URL, "error", err)
 	} else {
 		bm.Title, bm.TitleFetchedAt = cmp.Or(title, bm.Title), now
 	}

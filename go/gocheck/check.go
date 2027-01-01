@@ -30,6 +30,8 @@ var (
 	reFailedTo  = regexp.MustCompile(`^(?i)(?:failed to|error |unable to|could not )`)
 	reUppercase = regexp.MustCompile(`^[A-Z][a-z]`)
 	reIPrefix   = regexp.MustCompile(`^I[A-Z][a-z]`)
+	reWrites    = regexp.MustCompile(`^(?i:write)|^Fprint|^New(?:Writer|Encoder)`)
+	notAnOutput = regexp.MustCompile(`Dial|Client|[Cc]onn|Accept|Upgrade|Hijack|Pipe|Reader|Query|FormFile|Repository|Pool|DB|Buffer|^Open(File)?$|^New$`)
 	reTestCase  = regexp.MustCompile(`^.+ - should .+$`)
 	layerNames  = map[string]bool{
 		"domain": true, "service": true, "services": true,
@@ -38,6 +40,11 @@ var (
 	}
 	writeOpenFlags = map[string]bool{
 		"O_WRONLY": true, "O_RDWR": true, "O_CREATE": true, "O_APPEND": true,
+	}
+	firstLogKey = map[string]int{
+		"Debug": 1, "Info": 1, "Warn": 1, "Error": 1,
+		"DebugContext": 2, "InfoContext": 2, "WarnContext": 2, "ErrorContext": 2,
+		"Log": 3, "With": 0, "Any": 0, "String": 0, "Group": 1,
 	}
 	logMethods = map[string]bool{
 		"Error": true, "ErrorContext": true, "Warn": true, "WarnContext": true,
@@ -63,7 +70,10 @@ func CheckSource(path string, src any) ([]Finding, error) {
 		if c.findings[i].Line != c.findings[j].Line {
 			return c.findings[i].Line < c.findings[j].Line
 		}
-		return c.findings[i].Rule < c.findings[j].Rule
+		if c.findings[i].Rule != c.findings[j].Rule {
+			return c.findings[i].Rule < c.findings[j].Rule
+		}
+		return c.findings[i].Message < c.findings[j].Message
 	})
 	return c.findings, nil
 }
@@ -195,7 +205,7 @@ func (c *checker) checkFuncDecl(fn *ast.FuncDecl) {
 		return
 	}
 	if !c.isTest {
-		c.checkWritableDeferClose(fn.Body)
+		c.checkUnusedCloseError(fn.Body)
 	}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch node := n.(type) {
@@ -231,6 +241,9 @@ func (c *checker) checkCall(call *ast.CallExpr) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
 		return
+	}
+	if !c.isTest {
+		c.checkLogErrorKey(sel, call)
 	}
 	pkg, ok := sel.X.(*ast.Ident)
 	if !ok {
@@ -282,6 +295,40 @@ func (c *checker) checkErrorCall(pkg, fn string, call *ast.CallExpr) {
 			"use %w so errors.Is and errors.As preserve the cause",
 		)
 	}
+}
+
+func (c *checker) checkLogErrorKey(sel *ast.SelectorExpr, call *ast.CallExpr) {
+	first, ok := firstLogKey[sel.Sel.Name]
+	pkg, _ := sel.X.(*ast.Ident)
+	if !ok || (pkg != nil && (pkg.Name == "http" || pkg.Name == "flag")) {
+		return
+	}
+	for i := first; i < len(call.Args); i++ {
+		if attr, ok := call.Args[i].(*ast.CallExpr); ok && isSlogCall(attr) {
+			continue
+		}
+		key := call.Args[i]
+		i++
+		lit, ok := key.(*ast.BasicLit)
+		if !ok || lit.Value != `"err"` {
+			continue
+		}
+		c.add(
+			lit.Pos(),
+			"log-error-key",
+			`structured log uses "err" instead of "error"`,
+			`use "error" as the structured log key`,
+		)
+	}
+}
+
+func isSlogCall(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	return ok && pkg.Name == "slog"
 }
 
 func (c *checker) checkUnboundedBody(pkg, fn string, call *ast.CallExpr) {
@@ -371,44 +418,138 @@ func (c *checker) checkLogAndReturn(cond ast.Expr, stmts []ast.Stmt) {
 	}
 }
 
-func (c *checker) checkWritableDeferClose(body *ast.BlockStmt) {
-	writable := map[string]bool{}
-	ast.Inspect(body, func(n ast.Node) bool {
-		assign, ok := n.(*ast.AssignStmt)
-		if !ok || len(assign.Rhs) != 1 || len(assign.Lhs) == 0 {
-			return true
-		}
-		call, ok := assign.Rhs[0].(*ast.CallExpr)
-		if !ok || !isWritableOpen(call) {
-			return true
-		}
-		if ident, ok := assign.Lhs[0].(*ast.Ident); ok && ident.Name != "_" {
-			writable[ident.Name] = true
-		}
-		return true
-	})
+func (c *checker) checkUnusedCloseError(body *ast.BlockStmt) {
+	writable := writersIn(body)
 	if len(writable) == 0 {
 		return
 	}
+	dropped, closes, synced := map[string][]token.Pos{}, map[string]int{}, map[string]bool{}
 	ast.Inspect(body, func(n ast.Node) bool {
-		def, ok := n.(*ast.DeferStmt)
-		if !ok {
-			return true
-		}
-		sel, ok := def.Call.Fun.(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != "Close" {
-			return true
-		}
-		if ident, ok := sel.X.(*ast.Ident); ok && writable[ident.Name] {
-			c.add(
-				def.Pos(),
-				"defer-close-write",
-				fmt.Sprintf("defer %s.Close() discards write-flush errors on a writable file", ident.Name),
-				"return errors.Join(writeErr, "+ident.Name+".Close()) instead",
-			)
+		switch node := n.(type) {
+		case *ast.DeferStmt:
+			if name := closed(node.Call); writable[name] {
+				dropped[name] = append(dropped[name], node.Pos())
+			}
+		case *ast.ExprStmt:
+			if name := closed(node.X); writable[name] {
+				dropped[name] = append(dropped[name], node.Pos())
+			}
+		case *ast.AssignStmt:
+			blank, ok := node.Lhs[0].(*ast.Ident)
+			if name := closed(node.Rhs[0]); ok && blank.Name == "_" && writable[name] {
+				closes[name]--
+			}
+		case *ast.CallExpr:
+			closes[closed(node)]++
+			if sel, ok := node.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Sync" {
+				if ident, ok := sel.X.(*ast.Ident); ok {
+					synced[ident.Name] = true
+				}
+			}
 		}
 		return true
 	})
+	for name, positions := range dropped {
+		if closes[name] > len(positions) || synced[name] {
+			continue
+		}
+		for _, pos := range positions {
+			c.add(
+				pos,
+				"close-error-unused",
+				fmt.Sprintf("the error of %s.Close() is not used, and %s was written to", name, name),
+				"use the error of "+name+".Close(): return it, or log it where nothing can be returned; "+
+					"if writing failed and Close would publish the output, abort instead",
+			)
+		}
+	}
+}
+
+func writersIn(body *ast.BlockStmt) map[string]bool {
+	writers, made := map[string]bool{}, map[string]bool{}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.AssignStmt:
+			if len(node.Rhs) != 1 {
+				return true
+			}
+			call, isCall := node.Rhs[0].(*ast.CallExpr)
+			ident, isIdent := node.Lhs[0].(*ast.Ident)
+			if !isCall || !isIdent || ident.Name == "_" {
+				return true
+			}
+			made[ident.Name] = !notAnOutput.MatchString(calledName(call))
+			if isWritableOpen(call) || isNewWriter(call) {
+				writers[ident.Name] = true
+			}
+		case *ast.CallExpr:
+			if name := writtenBy(node); made[name] {
+				writers[name] = true
+			}
+		}
+		return true
+	})
+	return writers
+}
+
+func writtenBy(call *ast.CallExpr) string {
+	name := calledName(call)
+	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && strings.HasPrefix(name, "Write") {
+		if ident, ok := sel.X.(*ast.Ident); ok {
+			return ident.Name
+		}
+	}
+	if !reWrites.MatchString(name) {
+		return ""
+	}
+	for _, arg := range call.Args {
+		ident, ok := arg.(*ast.Ident)
+		if ok && ident.Name == "ctx" {
+			continue
+		}
+		if ok {
+			return ident.Name
+		}
+		break
+	}
+	return ""
+}
+
+func calledName(call *ast.CallExpr) string {
+	fun := call.Fun
+	switch generic := fun.(type) {
+	case *ast.IndexExpr:
+		fun = generic.X
+	case *ast.IndexListExpr:
+		fun = generic.X
+	}
+	switch fun := fun.(type) {
+	case *ast.Ident:
+		return fun.Name
+	case *ast.SelectorExpr:
+		return fun.Sel.Name
+	}
+	return ""
+}
+
+func isNewWriter(call *ast.CallExpr) bool {
+	return strings.HasPrefix(calledName(call), "NewWriter")
+}
+
+func closed(expr ast.Expr) string {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok {
+		return ""
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Close" {
+		return ""
+	}
+	ident, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return ""
+	}
+	return ident.Name
 }
 
 func (c *checker) checkTestCases() {

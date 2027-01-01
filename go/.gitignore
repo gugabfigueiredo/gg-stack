@@ -3,3 +3,4 @@
 /api/migrate
 /worker/worker
 /cli/bookmarks
+/gocheck/gocheck

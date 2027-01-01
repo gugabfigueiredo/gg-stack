@@ -137,7 +137,7 @@ case errors.Is(err, bookmark.ErrNotFound):
 ```go
 status := statusOf(err)
 if status == http.StatusInternalServerError {
-	h.log.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	h.log.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 ```
 
 **A sentinel keeps its cause when the cause says more.** `sql.ErrNoRows` adds nothing to `ErrNotFound`; why a URL couldn't be read does.
@@ -184,7 +184,7 @@ if err := store.RequireCurrent(ctx); err != nil {
 ```go
 if title, err := s.fetcher.Title(ctx, bm.URL); err != nil {
 	// WHY: a page without a reachable title is still worth bookmarking; the host stands in until its title is set.
-	s.log.WarnContext(ctx, "title fetch deferred", "url", bm.URL, "err", err)
+	s.log.WarnContext(ctx, "title fetch deferred", "url", bm.URL, "error", err)
 } else {
 ```
 
@@ -293,7 +293,17 @@ if err := srv.Shutdown(shutdownCtx); err != nil {
 }
 ```
 
-**A failed close is a failed write.** The last bytes may only reach the disk on `Close`, so a writer returns its error. `defer Close()` is for what was only read.
+**Stop in order: take nothing new, wait for what runs, cut off what takes too long, and close last what it writes to.** Closed earlier, work that was nearly done can't record its result and is done again. Here `Shutdown` does the first two, and the store is closed after it. When its time is up it returns while handlers still run, and the end of the program cuts them off. Work that has to hear of it gets a context that is cancelled then, and a short time to return before the close.
+[api/cmd/server/main.go:40](api/cmd/server/main.go#L40)
+```go
+store, err := sqlstore.Open(ctx, cfg.DBPath)
+if err != nil {
+	return fmt.Errorf("open store: %w", err)
+}
+defer store.Close()
+```
+
+**A failed close is a failed write.** The last bytes may only reach the disk on `Close`, so a writer returns its error, and nothing counts as written before that. Where `Close` publishes the output, a failed write aborts instead. `defer Close()` is for what was only read, or what confirmed each write already, such as a database.
 [cli/cmd/bookmarks/main.go:135](cli/cmd/bookmarks/main.go#L135)
 ```go
 writeErr := printAll(file, bookmarks)
@@ -317,7 +327,7 @@ if err := h.db.Ping(ctx); err != nil {
 
 ## Logging
 
-**JSON to stdout.**
+**JSON to stdout; `"error"` is the key for errors.** *over* `"err"`
 [api/cmd/server/main.go:31](api/cmd/server/main.go#L31)
 ```go
 log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))

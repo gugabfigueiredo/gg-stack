@@ -94,7 +94,7 @@ func (r *Refresher) Refresh(ctx context.Context, batch int) (int, error) {
 
 func (r *Refresher) deferTitle(ctx context.Context, b bookmarkapi.Bookmark, cause error) error {
 	nextTry := r.opts.Now().UTC().Add(r.retryDelay(b.TitleTries, cause))
-	r.log.WarnContext(ctx, "title deferred", "bookmarkId", b.ID, "url", b.URL, "nextTry", nextTry, "err", cause)
+	r.log.WarnContext(ctx, "title deferred", "bookmarkId", b.ID, "url", b.URL, "nextTry", nextTry, "error", cause)
 	if err := r.bookmarks.DeferTitle(ctx, b.ID, nextTry); err != nil {
 		return fmt.Errorf("defer title %d: %w", b.ID, err)
 	}
