@@ -24,10 +24,12 @@ type Entry[V any] struct {
 
 // Options says how long a value is fresh, and how old it may get while its source fails.
 // Without a MaxAge an old value is served for as long as the source stays down.
+// Pause is how long after a failed refresh the old value is served without asking again; 0 asks each time.
 type Options struct {
 	FreshFor       time.Duration
 	MaxAge         time.Duration
 	RefreshTimeout time.Duration
+	Pause          time.Duration
 	Now            func() time.Time
 }
 
@@ -39,6 +41,8 @@ type Value[V any] struct {
 	mu      sync.Mutex
 	known   *Entry[V]
 	running *refresh[V]
+	failure error
+	failed  time.Time
 }
 
 type refresh[V any] struct {
@@ -67,6 +71,10 @@ func (v *Value[V]) Get(ctx context.Context) (Entry[V], error) {
 	if v.known != nil && v.age() < v.opts.FreshFor {
 		defer v.mu.Unlock()
 		return *v.known, nil
+	}
+	if v.known != nil && v.failure != nil && !v.tooOld() && v.opts.Now().Sub(v.failed) < v.opts.Pause {
+		defer v.mu.Unlock()
+		return v.old(), nil
 	}
 	r := v.join(ctx)
 	v.mu.Unlock()
@@ -102,15 +110,24 @@ func (v *Value[V]) run(ctx context.Context, r *refresh[V]) {
 
 func (v *Value[V]) settle(value V, err error) (Entry[V], error) {
 	if err == nil {
-		v.known = &Entry[V]{Value: value, FetchedAt: v.opts.Now()}
+		v.known, v.failure = &Entry[V]{Value: value, FetchedAt: v.opts.Now()}, nil
 		return *v.known, nil
 	}
-	if v.known == nil || (v.opts.MaxAge > 0 && v.age() > v.opts.MaxAge) {
+	v.failure, v.failed = err, v.opts.Now()
+	if v.known == nil || v.tooOld() {
 		return Entry[V]{}, err
 	}
+	return v.old(), nil
+}
+
+func (v *Value[V]) old() Entry[V] {
 	old := *v.known
-	old.RefreshError = err
-	return old, nil
+	old.RefreshError = v.failure
+	return old
+}
+
+func (v *Value[V]) tooOld() bool {
+	return v.opts.MaxAge > 0 && v.age() > v.opts.MaxAge
 }
 
 func (v *Value[V]) age() time.Duration {

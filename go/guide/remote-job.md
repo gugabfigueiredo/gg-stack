@@ -47,6 +47,7 @@ return remotejob.Status{}, unexpected(0, fmt.Errorf("export state %q", export.St
 
 | If | Then |
 |---|---|
+| one run starts several jobs | save each id as soon as it comes, before waiting for any; collect each result on its own, so that one failed job leaves the others their results |
 | a second start does no harm | nothing more: a job whose id got lost is started again |
 | a second start does harm | [Submit once](submit-once.md): the id may never reach you, so the work needs a name before the first call |
 

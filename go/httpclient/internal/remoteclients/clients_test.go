@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -227,7 +228,7 @@ func retryReads(a retrypolicy.Attempt) (time.Duration, bool) {
 		return 0, false
 	}
 	passing := a.Err != nil || a.Response.StatusCode == http.StatusServiceUnavailable
-	return time.Duration(a.Number) * 10 * time.Millisecond, passing
+	return rand.N(time.Duration(a.Number) * 10 * time.Millisecond), passing
 }
 
 var fixedNow = time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)

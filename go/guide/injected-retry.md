@@ -14,14 +14,22 @@ A session resolver sends a request again too, but as a repair: it does so becaus
 type Policy func(Attempt) (wait time.Duration, again bool)
 ```
 
-**A policy sees the request, not only the failure.** A read can be repeated; a write whose answer got lost may have worked.
-[httpclient/internal/remoteclients/clients_test.go:226](../httpclient/internal/remoteclients/clients_test.go#L226)
+**A policy sees the request, not only the failure.** A read can be repeated; a write whose answer got lost may have worked. The wait is random: callers that failed together would otherwise come back together. When the API names a wait, wait at least that long and add the random part.
+[httpclient/internal/remoteclients/clients_test.go:227](../httpclient/internal/remoteclients/clients_test.go#L227)
 ```go
 if a.Request.Method != http.MethodGet || a.Number == 3 {
 	return 0, false
 }
 passing := a.Err != nil || a.Response.StatusCode == http.StatusServiceUnavailable
-return time.Duration(a.Number) * 10 * time.Millisecond, passing
+return rand.N(time.Duration(a.Number) * 10 * time.Millisecond), passing
 ```
+
+## Ask first
+
+| Question | Why it matters |
+|---|---|
+| Who already repeats this: the caller, a queue, a job runner, a library below? | the tries multiply: three levels with three tries each send 27 requests. Then leave the policy out, or take the other one out |
+| Does a second time do harm when the answer to the first got lost? | then the policy repeats only requests that change nothing |
+| How long can the caller wait? | all tries and waits have to fit in that |
 
 Proven when it replaces a retry built into a real client, and two callers of that client use different policies.

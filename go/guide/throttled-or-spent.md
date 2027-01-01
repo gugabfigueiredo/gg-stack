@@ -29,3 +29,10 @@ return apierror.KindOf(status)
 | Which limits are there, and what does each refusal look like? | the client gives the wrong kind without it |
 | When does the allowance come back: at a fixed time, in which time zone, or bit by bit? | it is the wait the error carries |
 | Who else spends it? | it can be gone although we did little |
+| Does it limit how many requests run at once, and what does that refusal look like? | a pause alone runs into it again |
+
+## Constraints
+
+| If | Then |
+|---|---|
+| it limits how many run at once | all who share the limit together run no more than that, and start the next when one has ended; across processes, divide it |

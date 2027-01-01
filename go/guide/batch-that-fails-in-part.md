@@ -41,6 +41,7 @@ if err != nil {
 | If | Then |
 |---|---|
 | a second time does no harm | an `Unknown` item is sent again like an unprocessed one |
+| the items together replace a whole table or list | write them beside the old one and swap only when none is `Unprocessed` or `Unknown`; until then the old one stays |
 | a second time does harm | whoever is killed during a call never sees its result. The function that writes a batch saves it as "being sent" before the call; what still says so when a run starts is `Unknown` |
 
 ## Outcomes
@@ -54,6 +55,7 @@ if err != nil {
 
 ## Yours to decide
 
+- **Whether a list may replace the old one without its `Rejected` items.** If not, the old one stays, and a person hears which items hold it up.
 - **Which refusals are only for now.** The function that writes a batch sorts the answers into outcomes. A code nobody has explained isn't yours to sort: ask.
 - **Whether a second time does harm.** One who recognizes an item by its id makes it harmless; look for that in the documentation.
 - **What the project has already.** Keep its own batches, limit on tries and states, and take only the outcomes from here. Nothing has to call `Send`.
