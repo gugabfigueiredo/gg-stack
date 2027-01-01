@@ -16,7 +16,7 @@ var hunkRe = regexp.MustCompile(`(?m)^@@ -\S+ \+(\d+)(?:,(\d+))? @@`)
 func main() {
 	dir := flag.String("C", "", "change to directory before checking")
 	since := flag.String("since", "", "check only lines added since this git ref (plus untracked .go files)")
-	habit := flag.Int("habit", 0, "suppress rules already broken at least N times in the package (0 = report all)")
+	habit := flag.Int("habit", 0, "suppress rules already broken at least N times in the package, with -since before that ref (0 = report all)")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: gocheck [-C <dir>] [-since <git-ref>] [-habit <N>] [path ...]")
 		flag.PrintDefaults()
@@ -57,15 +57,16 @@ func run(targets []string, since string, habitThreshold int) ([]Finding, error) 
 		}
 		all = append(all, found...)
 	}
-	if habitThreshold > 0 {
-		all = filterByHabit(all, habitThreshold)
-	}
+	old := all
 	if since != "" {
 		added, err := addedLinesSince(since)
 		if err != nil {
 			return nil, err
 		}
-		all = filterByAdded(all, added)
+		old, all = splitByAdded(all, added)
+	}
+	if habitThreshold > 0 {
+		all = filterByHabit(all, old, habitThreshold)
 	}
 	return all, nil
 }
@@ -120,23 +121,21 @@ func parseDiffLines(diff string) map[string]map[int]bool {
 	return added
 }
 
-func filterByAdded(findings []Finding, added map[string]map[int]bool) []Finding {
-	var kept []Finding
+func splitByAdded(findings []Finding, added map[string]map[int]bool) (old, fresh []Finding) {
 	for _, f := range findings {
 		lines, ok := added[filepath.Clean(f.File)]
-		if !ok {
-			continue
-		}
-		if lines == nil || lines[f.Line] {
-			kept = append(kept, f)
+		if ok && (lines == nil || lines[f.Line]) {
+			fresh = append(fresh, f)
+		} else {
+			old = append(old, f)
 		}
 	}
-	return kept
+	return old, fresh
 }
 
-func filterByHabit(findings []Finding, threshold int) []Finding {
+func filterByHabit(findings, old []Finding, threshold int) []Finding {
 	counts := map[string]map[string]int{}
-	for _, f := range findings {
+	for _, f := range old {
 		dir := filepath.Dir(f.File)
 		if counts[dir] == nil {
 			counts[dir] = map[string]int{}

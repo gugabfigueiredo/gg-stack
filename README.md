@@ -7,6 +7,7 @@ The Zen of Guga: how we write code, and what makes agents keep to it. One commit
 | [`go/`](go/README.md) | Known problems and their patterns, with working code |
 | [`skills/`](skills/README.md) | How agents do recurring work: plan, branch, fix a bug, open a PR |
 | [`hooks/`](hooks/README.md) | Guards that stop an agent before it goes wrong |
+| [`RULES.md`](RULES.md) | Each rule and the check that enforces it, and which have none yet |
 | `agents/` | Which guard runs when, for each agent |
 | [`SETUP.md`](SETUP.md) | How to put it on a machine, for people and agents |
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every test of hooks, skills and setup, side by side.
 
-usage: test/all.py [hooks|skills|setup|agents ...]
+usage: test/all.py [hooks|skills|setup|agents|rules ...]
 
 The Go guide has its own: go/scripts/test.sh. test/setup.sh runs the setup tests in a container.
 Exit 0 = all passed. 1 = one failed; its output is printed. 2 = usage.
@@ -37,6 +37,7 @@ GROUPS = {
     'hooks': lambda: scripts('hooks/*_test.py'),
     'skills': lambda: scripts('skills/**/scripts/test-*'),
     'setup': setup,
+    'rules': lambda: scripts('test/rules_test.py'),
     'agents': lambda: ([sys.executable, os.path.join(ROOT, 'test', 'agents.py'), a] for a in ('claude', 'codex', 'goose')),
 }
 

@@ -209,6 +209,72 @@ func boom() { panic("no") }`,
 			},
 		},
 		{
+			name: "package-level error in uppercase - should report error-uppercase",
+			path: "open.go",
+			src: `package open
+import "errors"
+var errOpen = errors.New("Open the file")`,
+			expected: []Finding{{
+				File:        "open.go",
+				Line:        3,
+				Rule:        "error-uppercase",
+				Message:     `error message "Open the file" starts with uppercase`,
+				Remediation: "use lowercase without a trailing period",
+			}},
+		},
+		{
+			name: "package-level error that is fine, client without a timeout - should report the client",
+			path: "open.go",
+			src: `package open
+import (
+	"errors"
+	"net/http"
+)
+var errOpen = errors.New("file is not open")
+var client = &http.Client{}`,
+			expected: []Finding{{
+				File:        "open.go",
+				Line:        7,
+				Rule:        "http-client-timeout",
+				Message:     "http.Client literal without Timeout",
+				Remediation: "set Timeout on http.Client (defaulting opts.Timeout in NewClient)",
+			}},
+		},
+		{
+			name: "package-level func that sets the timeout later - should report nothing",
+			path: "open.go",
+			src: `package open
+import (
+	"net/http"
+	"time"
+)
+var client = func() *http.Client { c := &http.Client{}; c.Timeout = time.Second; return c }()`,
+		},
+		{
+			name: "package-level func that loses the error of Close - should report close-error-unused",
+			path: "open.go",
+			src: `package open
+import "os"
+var save = func(b []byte) error {
+	f, err := os.Create("x")
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		return err
+	}
+	f.Close()
+	return nil
+}`,
+			expected: []Finding{{
+				File:        "open.go",
+				Line:        11,
+				Rule:        "close-error-unused",
+				Message:     "the error of f.Close() is not used, and f was written to",
+				Remediation: "use the error of f.Close(): return it, or log it where nothing can be returned; if writing failed and Close would publish the output, abort instead",
+			}},
+		},
+		{
 			name: "error message prefixes and unwrapped err - should report both",
 			path: "err.go",
 			src: `package errpkg

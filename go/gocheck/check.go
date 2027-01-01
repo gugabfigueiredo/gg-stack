@@ -161,6 +161,9 @@ func (c *checker) checkGenDecl(d *ast.GenDecl) {
 				)
 			}
 		case *ast.ValueSpec:
+			for _, val := range s.Values {
+				c.checkPackageValue(val)
+			}
 			if c.isTest || d.Tok != token.VAR {
 				continue
 			}
@@ -207,13 +210,37 @@ func (c *checker) checkFuncDecl(fn *ast.FuncDecl) {
 	if !c.isTest {
 		c.checkUnusedCloseError(fn.Body)
 	}
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
+	c.checkCode(fn.Body, fn.Body)
+}
+
+func (c *checker) checkPackageValue(val ast.Expr) {
+	ast.Inspect(val, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.FuncLit:
+			if !c.isTest {
+				c.checkUnusedCloseError(node.Body)
+			}
+			c.checkCode(node.Body, node.Body)
+			return false
+		case *ast.CallExpr:
+			c.checkCall(node)
+		case *ast.CompositeLit:
+			if !c.isTest {
+				c.checkHTTPClientLit(node, &ast.BlockStmt{})
+			}
+		}
+		return true
+	})
+}
+
+func (c *checker) checkCode(code ast.Node, scope *ast.BlockStmt) {
+	ast.Inspect(code, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.CallExpr:
 			c.checkCall(node)
 		case *ast.CompositeLit:
 			if !c.isTest {
-				c.checkHTTPClientLit(node, fn.Body)
+				c.checkHTTPClientLit(node, scope)
 			}
 		case *ast.IfStmt:
 			if !c.isTest {
