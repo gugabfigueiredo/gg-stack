@@ -172,7 +172,12 @@ def worktree(a):
 
 
 def route(a):
-    return [a.send('skill-route-guard.py', 'PreToolUse', 'Bash', command=c) for c in ('git checkout -b x', 'git status')]
+    answers = [a.send('skill-route-guard.py', 'PreToolUse', 'Bash', command=c)
+               for c in ('git checkout -b x', 'gh pr merge 1', 'git push --force', 'git push')]
+    if a.name != 'antigravity':
+        answers.insert(0, a.send('skill-route-guard.py', 'PreToolUse', 'mcp__github__merge_pull_request'))
+    missing = [x for x in answers[:-1] if not x]
+    return missing[0] if missing else answers[0], answers[-1]
 
 
 def fresh(a):
@@ -215,7 +220,7 @@ GUARDS = {'comment-guard': comment, 'gg-stack-guard': pattern, 'worktree-guard':
 EVERYWHERE = {'comment-guard', 'gg-stack-guard', 'worktree-guard', 'skill-route-guard', 'fresh-guard', 'plan-trigger',
               'update-approval'}
 MEANT = {'claude': EVERYWHERE | {'file-guard', 'plan-gate'}, 'codex': EVERYWHERE, 'antigravity': EVERYWHERE,
-         'goose': {'comment-guard', 'bug-fix-guard', 'update-approval'}}
+         'goose': {'comment-guard', 'bug-fix-guard', 'skill-route-guard', 'update-approval'}}
 
 
 def judge(name, guard):

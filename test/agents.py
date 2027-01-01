@@ -127,7 +127,7 @@ def start(agent, url):
         'GOOSE_DISABLE_KEYRING': '1', 'GOOSE_MODE': 'auto'}
 
 
-WANTED = {'claude': 'worktree-guard: ', 'codex': 'starting a branch is the', 'goose': 'skill named bug-fix'}
+WANTED = {'claude': 'worktree-guard: ', 'codex': 'Starting a branch is the', 'goose': 'skill named bug-fix'}
 
 
 def results(body):

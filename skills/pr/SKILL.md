@@ -295,7 +295,8 @@ worktree first — you cannot remove the directory you are standing in.
 - Don't open a non-draft PR unless asked. Draft signals "not ready for review".
 - Don't auto-request human reviewers. Copilot is the only exception, and only on request.
 - Don't merge, in any form: no `gh pr merge` (`--auto` included), no merge
-  through `gh api`. Merging is a human's, or the repo's own auto-merge. Don't
+  through `gh api`. Merging is a human's, or the repo's own auto-merge: give the
+  user the link and say what is still open. Don't
   `gh pr close` without explicit instruction.
 - Don't push a branch other PRs are stacked on without `scripts/pr-push-guard.sh`
   first (preflight runs it). A push whose tip contains an open PR's head closes

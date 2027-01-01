@@ -45,7 +45,7 @@ Which agent runs which guard: [hooks/README.md](hooks/README.md).
 | A comment gives a reason from outside the code | `comment-guard.py` | stops | `hooks/comment-guard_test.py` |
 | Look the problem up before the first Go code | `gg-stack-guard.py` | stops, once | `hooks/gg-stack-guard_test.py` |
 | Production code is changed in a worktree | `worktree-guard.py` | stops | `hooks/worktree-guard_test.py` |
-| A branch or PR starts through its skill | `skill-route-guard.py` | asks or stops | `hooks/skill-route-guard_test.py` |
+| A branch or PR starts through its skill; merging and force-pushing are for people | `skill-route-guard.py` | asks or stops | `hooks/skill-route-guard_test.py` |
 | Work from the latest default branch | `fresh-guard.py` | stops | `hooks/fresh-guard_test.py` |
 | One session in a file, no write from an old version | `file-guard.py` | stops | `hooks/file-guard_test.py` |
 | A test fails before the fix and passes after it; after two failed fixes, another cause first | `bug-fix-guard.py` | stops | `hooks/bug-fix-guard_test.py` |
@@ -87,8 +87,6 @@ Rules a script could decide, and nothing decides yet.
 | A small interface is declared by its consumer | `go/STYLE.md` | `gocheck` |
 | Tests follow testify's own habits | `skills/go-test/SKILL.md` | `style-check.sh` runs `testifylint` where it is installed; no test shows it |
 | A constructor starts no goroutine | `skills/code-style/SKILL.md` | `gocheck` |
-| Never force-push without being asked | `skills/branch/SKILL.md` | `skill-route-guard.py` |
-| Merging is for people | `skills/pr/SKILL.md` | `skill-route-guard.py` |
 | No solution code before the questions are answered | `skills/build-new/SKILL.md` | a guard that reads the record |
 | A report's `Verdict: Done` has a command and its output | `skills/playbook/SKILL.md` | a check of the report. For a bug in Go, `bug-fix-guard.py` runs the tests itself, but doesn't read the report |
 

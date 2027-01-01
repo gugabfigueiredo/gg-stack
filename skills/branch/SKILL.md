@@ -104,6 +104,7 @@ worktree, then a count.
 
 ## Don't
 
-- Don't `git push --force` without an explicit ask.
+- Don't `git push --force` without an explicit ask: push a new commit. If the
+  history has to change, tell the user which commits would go.
 - Don't `git rebase -i` — interactive flags aren't supported by agent shells.
 - Don't amend commits for review fixes — always a new commit.
