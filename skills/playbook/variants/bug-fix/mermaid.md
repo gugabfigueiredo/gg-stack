@@ -72,8 +72,11 @@ flowchart TD
     V6 -->|no| V7[revert fix]
     V6 -->|yes| V8[keep fix]
   end
-  V7 & V8 --> C4
+  V7 & V8 --> V9{second failed fix in a row?}
   V4 -->|no| F0
+  V9 -->|no| C4
+  V9 -->|yes| V10[code back as before the first fix] --> V11[print values on the way to the failure, in test or code, run]
+  V11 --> E6[(record: what both took for granted, cause or what the test does + a different cause + output showing it)] --> F0
   V5 --> E5[(record: outputs + not checked)]
   E5 --> P1
 
@@ -124,6 +127,7 @@ classDiagram
     Cause: file:line, mechanism
     Test: name, failing output
     Fix: files, clause each
+    Failed fixes: what they took for granted, different cause, output showing it
     Same check: command, output
     Also ran: tests, verdict
     Not checked: assumptions

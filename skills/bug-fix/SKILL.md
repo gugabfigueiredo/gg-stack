@@ -40,9 +40,10 @@ Open the record first: scratch file, outside repo. The report and the next sessi
 
 ## 5 Same check again
 1. Step 1 command, unchanged. Flaky: enough runs for old rate to show several.
-2. Never reproduced: nothing to rerun, do 3 and 4, verdict Not proven. Symptom not gone or unclear: revert fix, unless evidence of two causes; back to step 2.
-3. Step 3 test + full module tests. Fail: back to step 4.
-4. git diff line by line: temp logs, experiments out.
+2. Never reproduced: nothing to rerun, do 4 and 5, verdict Not proven. Symptom not gone or unclear: revert fix, unless evidence of two causes; back to step 2.
+3. Second fix in a row failed: no third yet. Put code back as before the first; print values on the way to the failure, in test or code, run; record what both fixes took for granted (cause, or what the test does) + a different cause + output showing it. Then step 4.
+4. Step 3 test + full module tests. Fail: back to step 4.
+5. git diff line by line: temp logs, experiments out.
 - Record: outputs + not checked.
 
 ## 6 Report
@@ -76,6 +77,7 @@ Hypotheses: cause, would show, open/ruled out/confirmed, evidence
 Cause: file:line, mechanism
 Test: name, failing output
 Fix: files, clause each
+Failed fixes: what they took for granted, different cause, output showing it
 Same check: command, output
 Also ran: tests, verdict
 Not checked: assumptions

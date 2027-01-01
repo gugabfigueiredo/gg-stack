@@ -24,6 +24,7 @@ Hypotheses:
 Cause:       <file:line, and how it produces the symptom>
 Test:        <name> → <failing output, pasted>
 Fix:         <files changed, one clause each>
+Failed fixes: <what they took for granted> → <different cause>: <output that shows it>
 Same check:  <the Reproduce command again> → <output, pasted>
 Also ran:    <the wider tests and their verdict>
 Not checked: <what is still assumed>
@@ -133,6 +134,16 @@ rest, and the verdict is **Not proven**.
 If the symptom is still there, the cause was wrong or not the only one. Take
 the fix back unless the evidence says it is one of two causes, and return to
 step 2.
+
+**After two fixes in a row that leave the symptom, don't try a third yet.** What
+both took for granted is probably wrong: the cause, or what the test does.
+
+1. Put the code back as it was before the first fix. Patching a patch hides the
+   bug under your own changes.
+2. Print the values on the way to the failure, in the test or in the code, and
+   run it.
+3. Write in the record what both fixes took for granted, a different cause, and
+   the output that shows it. Then go on with step 4.
 
 ## 6. Report
 

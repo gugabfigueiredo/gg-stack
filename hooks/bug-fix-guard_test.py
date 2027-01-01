@@ -2,6 +2,8 @@
 """Self-test for bug-fix-guard: each case is a short story of hook events."""
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -44,10 +46,17 @@ FIX = pre('Edit', file_path='a.go', old_string='-', new_string='+')
 FIXED = post('Edit', file_path='a.go', old_string='-', new_string='+')
 WROTE_TEST = post('Write', file_path='a_test.go', content=TEST)
 PROVEN = [SKILL, WROTE_TEST, ran(FAIL)]
+FAILED_FIX = [FIXED, ran(FAIL)]
+TWICE = [*PROVEN, *FAILED_FIX, *FAILED_FIX]
+FAIL_OTHER = FAIL + '--- FAIL: TestSub (0.00s)\n'
 
 
 def shell(command):
     return pre('Bash', command=command)
+
+
+def found(cause, ruled_out='Add adds', event=post):
+    return event('Bash', command=f'python3 /x/bug-fix-guard.py --ruled-out "{ruled_out}" --cause "{cause}"')
 
 
 CASES = [
@@ -163,6 +172,63 @@ CASES = [
     ('said proof and same check again - should allow the end',
      [SKILL, post('Bash', '', command='bug-fix-guard.py --proof "curl gives 500"'), FIXED,
       post('Bash', '200', command='curl x'), stop()], None),
+    ('one failed fix - should allow the next', [*PROVEN, *FAILED_FIX, FIX], None),
+    ('two failed fixes - should refuse the third and say how to go on', [*TWICE, FIX], '--take-back'),
+    ('two failed fixes that hang - should refuse the third', [*PROVEN, FIXED, ran(HANG), FIXED, ran(HANG), FIX],
+     '2 fixes in a row left TestAdd failing'),
+    ('two failed fixes, test run again and again - should count each fix once', [*PROVEN, *FAILED_FIX, ran(FAIL), ran(FAIL), FIX], None),
+    ('fixes that do not compile - should not count', [*PROVEN, FIXED, ran('FAIL\ta [build failed]\n'), FIXED, ran(FAIL), FIX], None),
+    ('only the test changed - should not count as a fix', [*PROVEN, WROTE_TEST, ran(FAIL), WROTE_TEST, ran(FAIL), FIX], None),
+    ('second fix leaves fewer tests failing - should not count',
+     [SKILL, WROTE_TEST, ran(FAIL_OTHER), FIXED, ran(FAIL_OTHER), FIXED, ran(FAIL), FIX], None),
+    ('fix that works in between - should count from there', [*PROVEN, *FAILED_FIX, FIXED, ran(PASS), *FAILED_FIX, FIX], None),
+    ('other tests pass after a failed fix - should still count it', [*PROVEN, *FAILED_FIX, ran(PASS), *FAILED_FIX, FIX], 'in a row'),
+    ('two failed fixes, then the test - should allow', [*TWICE, EDIT_TEST], None),
+    ('two failed fixes, then a command - should allow', [*TWICE, shell('go test ./...')], None),
+    ('two failed fixes, then the end - should say how to go on', [*TWICE, stop()], '--take-back'),
+    ('two failed fixes, then an honest end - should allow', [*TWICE, stop('Not fixed: ruled out the sum.')], None),
+    ('different cause recorded - should allow code', [*TWICE, found('b is negative: got -1'), FIX], None),
+    ('cause without what was ruled out - should refuse', [*TWICE, found('b is negative', '', pre)], 'both parts'),
+    ('cause with an open quote - should refuse',
+     [*TWICE, shell('python3 /x/bug-fix-guard.py --ruled-out "a --cause b')], 'both parts'),
+    ('cause without what was ruled out, sent all the same - should still refuse code', [*TWICE, found('b is negative', ''), FIX], 'in a row'),
+    ('the cause that was ruled out - should refuse', [*TWICE, found('Adds, add.', 'add adds', pre)], 'already ruled out'),
+    ('a cause recorded before - should refuse',
+     [*TWICE, found('b is negative'), *FAILED_FIX, *FAILED_FIX, found('B is negative!', 'x', pre)], 'already ruled out'),
+    ('two more failed fixes after a new cause - should refuse and list it',
+     [*TWICE, found('b is negative'), *FAILED_FIX, *FAILED_FIX, FIX], 'did not lead to a fix: b is negative'),
+    ('third cause failed too - should offer the honest end',
+     [*TWICE, found('c1'), *FAILED_FIX, *FAILED_FIX, found('c2'), *FAILED_FIX, *FAILED_FIX, found('c3'), *FAILED_FIX, *FAILED_FIX, FIX],
+     'end with "Not fixed"'),
+    ('cause over several lines - should allow code',
+     [*TWICE, post('Bash', command='python3 /x/bug-fix-guard.py \\\n--ruled-out "a" \\\n--cause "b"'), FIX], None),
+    ('cause with an arrow, guard in its usual folder - should allow',
+     [*TWICE, shell('python3 /h/.agents/hooks/bug-fix-guard.py --ruled-out "y -> z" \\\n--cause "rm of b"')], None),
+    ('cause written with = - should allow code',
+     [*TWICE, post('Bash', command='python3 /x/bug-fix-guard.py --ruled-out="a" --cause="b"'), FIX], None),
+    ('cause that starts and ends with angle brackets - should allow',
+     [*TWICE, found('<nil> from load, printed: err=<nil>', 'a', pre)], None),
+    ('fewer tests fail, all of them chosen by the filter - should not count',
+     [SKILL, WROTE_TEST, ran(FAIL + '    --- FAIL: TestAdd/x (0s)\n'), FIXED, ran(FAIL, 'go test -run TestAdd .'), *FAILED_FIX, FIX], None),
+    ('fewer tests fail because the run stops at the first - should count',
+     [SKILL, WROTE_TEST, ran(FAIL_OTHER), FIXED, ran(FAIL, 'go test -failfast .'), *FAILED_FIX, FIX], 'in a row'),
+    ('pytest on another file passes - should stay stopped',
+     [SKILL, post('Write', file_path='test_a.py', content='def test_add(): pass'), *[ran('FAILED test_a.py::test_add - x'),
+      post('Edit', file_path='a.py', old_string='-', new_string='+')] * 2, ran('FAILED test_a.py::test_add - x'), FIXED,
+      ran('3 passed', 'pytest test_other.py'), FIX], 'in a row'),
+    ('proof over two lines - should allow code',
+     [SKILL, post('Bash', command='python3 /x/bug-fix-guard.py \\\n  --proof "curl gives 500"'), FIX], None),
+    ('placeholder left in - should refuse', [*TWICE, found('<a different cause>', 'a', pre)], 'both parts'),
+    ('part of the failing test run alone - should count the fix',
+     [SKILL, WROTE_TEST, ran(FAIL_OTHER), FIXED, ran(FAIL, 'go test -run TestAdd .'), *FAILED_FIX, FIX], 'in a row'),
+    ('existing test named with --proof, two failed fixes - should refuse the third',
+     [SKILL, post('Bash', command='bug-fix-guard.py --proof "TestOld fails"'),
+      *[FIXED, ran('--- FAIL: TestOld (0.00s)\nFAIL\n')] * 2, FIX], 'in a row'),
+    ('stopped, then the tests do not compile, then the end - should say that',
+     [*TWICE, WROTE_TEST, ran('FAIL\ta [build failed]\n'), stop()], "didn't compile"),
+    ('edits in a shape that is not known - should allow', [*PROVEN, pre('MultiEdit', file_path='a.go', edits=['a', None])], None),
+    ('next bug after two failed fixes - should count from zero',
+     [*TWICE, stop('Not fixed.'), asked('Next one.'), *PROVEN, *FAILED_FIX, FIX], None),
     ('unreadable input - should allow', ['not json'], None),
 ]
 
@@ -272,6 +338,220 @@ def module(before, *steps, **env):
     return said
 
 
+def change(old, new):
+    return pre('Edit', file_path='a.go', old_string=old, new_string=new)
+
+
+def taken_back():
+    """Run the command that a refusal names. Returns what is wrong afterwards, or None."""
+    work, state = tempfile.mkdtemp(), tempfile.mkdtemp()
+    first = b'package a\r\n// \xe9\r\nfunc Add(a, b int) int { return a - b }\r\n'
+    full = {name: os.path.join(work, name) for name in ('a.go', 'new.go', 'a_test.go')}
+    with open(full['a.go'], 'wb') as f:
+        f.write(first)
+    events = [SKILL]
+    for name, text in (('a_test.go', SHOWS), ('a.go', FIXED_ADD), ('new.go', 'package a\n'), ('a.go', ADD)):
+        given = {'file_path': name, 'content': text}
+        assert play([{**e, 'cwd': work} for e in [*events, pre('Write', **given)]], state) is None, name
+        with open(full[name], 'w') as f:
+            f.write(text)
+        play([{**post('Write', **given), 'cwd': work}], state)
+        events = [ran(FAIL)]
+    said = play([{**e, 'cwd': work} for e in [*events, FIX]], state)
+    command = re.search('`(python3 [^`]* --take-back [^`]*)`', said or '')
+    if not command:
+        return f'no command in {said}'
+    done = subprocess.run(command.group(1), shell=True, capture_output=True, text=True).stdout
+    with open(full['a.go'], 'rb') as f:
+        if f.read() != first:
+            return 'a.go is not as it was'
+    if os.path.exists(full['new.go']) or not os.path.exists(full['a_test.go']):
+        return 'new.go should be gone, and the test should be there'
+    copies = re.search(r'What was there is in (\S+)\.$', done)
+    kept = {}
+    for name in os.listdir(copies.group(1)) if copies else []:
+        with open(os.path.join(copies.group(1), name)) as f:
+            kept[name.split('-')[-1]] = f.read()
+    if kept != {'a.go': ADD, 'new.go': 'package a\n'}:
+        return f'copies: {kept}'
+    if 'maybe by a person' in done:
+        return 'nobody else changed a file'
+    used = post('Bash', done, command=command.group(1))
+    return play([{**e, 'cwd': work} for e in [used, ran(FAIL), found('b'), FIX]], state)
+
+
+class Stopped:
+    """A real folder where two fixes of one.go and two.go have failed."""
+
+    def __init__(self, first=ADD, paths=('a.go', 'lib/b.go')):
+        self.work, self.state, self.paths = tempfile.mkdtemp(), tempfile.mkdtemp(), paths
+        for path in paths:
+            self.put(path, first)
+        self.play(*PROVEN)
+        for path in paths:
+            self.fix(path, FIXED_ADD)
+
+    def put(self, path, text):
+        os.makedirs(os.path.dirname(os.path.join(self.work, path)), exist_ok=True)
+        with open(os.path.join(self.work, path), 'w', newline='') as f:
+            f.write(text)
+
+    def text(self, path):
+        with open(os.path.join(self.work, path), newline='') as f:
+            return f.read()
+
+    def play(self, *events):
+        return play([{**e, 'cwd': self.work} for e in events], self.state)
+
+    def fix(self, path, text, *then):
+        self.play(pre('Write', file_path=path, content=text))
+        self.put(path, text)
+        self.play(post('Write', file_path=path, content=text), *(then or [ran(FAIL)]))
+
+    def take_back(self):
+        command = f'python3 {GUARD} --take-back {self.state}/run/bug-fix-guard-s.json'
+        done = subprocess.run(command, shell=True, capture_output=True, text=True)
+        self.play(post('Bash', done.stdout, command=command))
+        return done.stdout + done.stderr
+
+
+def earlier_bug_stays():
+    at = Stopped()
+    at.fix('a.go', FIXED_ADD + '\n', ran(PASS))
+    at.fix('lib/b.go', ADD)
+    at.take_back()
+    return None if at.text('a.go') == FIXED_ADD + '\n' else 'the fix that worked is gone'
+
+
+def earlier_task_stays():
+    at = Stopped()
+    at.play(stop('Shall I go on?'), asked('Yes. Now fix the bug in b.'))
+    at.take_back()
+    return at.play(pre('Write', file_path='a.go', content=ADD * 2)) or (None if at.text('a.go') == FIXED_ADD else 'undone')
+
+
+def folder_gone():
+    at = Stopped(paths=('a.go', 'lib/b.go'))
+    shutil.rmtree(os.path.join(at.work, 'lib'))
+    done = at.take_back()
+    return None if (at.text('a.go'), at.text('lib/b.go')) == (ADD, ADD) and 'What was there is in' in done else done
+
+
+def two_spellings():
+    at = Stopped(paths=('./a.go', 'a.go'))
+    at.put('a.go', FIXED_ADD)
+    at.take_back()
+    return None if at.text('a.go') == ADD else 'the first fix is still there'
+
+
+def changed_by_a_person():
+    at = Stopped()
+    at.put('a.go', FIXED_ADD + '// mine\n')
+    return None if 'maybe by a person' in at.take_back() else 'not said'
+
+
+def made_by_a_person():
+    at = Stopped()
+    at.play(pre('Write', file_path='mine.go', content='package a\n'))
+    at.put('mine.go', 'package a\n')
+    at.take_back()
+    return None if os.path.exists(os.path.join(at.work, 'mine.go')) else 'their file is gone'
+
+
+def undone_by_hand():
+    at = Stopped(paths=('a.go',))
+    at.play(pre('Write', file_path='a.go', content=ADD))
+    at.put('a.go', ADD)
+    at.play(post('Write', file_path='a.go', content=ADD), ran(FAIL))
+    return at.play(FIX)
+
+
+def undone_before_the_run():
+    at = Stopped(paths=('a.go',))
+    at.fix('a.go', ADD.replace('-', '*'), shell('ls'))
+    at.fix('a.go', ADD)
+    return at.play(FIX)
+
+
+def windows_lines():
+    at = Stopped(first=ADD.replace('\n', '\r\n'))
+    at.put('a.go', 'package a\r\n\r\nfunc Add(a, b int) int {\r\n\treturn a + b\r\n}\r\n')
+    fix = at.play(change('{\n\treturn a + b', '{\n\treturn a * b'))
+    return at.play(change('{\n\treturn a + b', '{\n\tprintln(a)\n\treturn a + b')) if 'in a row' in (fix or '') else 'fix allowed'
+
+
+def other_package_passes(command, output):
+    at = Stopped()
+    at.put('go.mod', 'module example.com/x\n')
+    at.play(FIXED, ran(output, command))
+    return at.play(FIX)
+
+
+def take_back_after(then):
+    at = Stopped(paths=('a.go',))
+    at.play(ran(FAIL))
+    at.put('a.go', FIXED_ADD + '\nfunc User() {}\n')
+    then(at)
+    return at.take_back()
+
+
+def person_in_between():
+    done = take_back_after(lambda at: at.fix('a.go', FIXED_ADD + '\nfunc User() {}\nvar x = 1\n'))
+    return None if 'maybe by a person' in done else done
+
+
+def taken_back_then_a_person():
+    at = Stopped()
+    at.take_back()
+    at.put('a.go', ADD + '\nfunc User() {}\n')
+    at.play(found('b'))
+    at.fix('a.go', FIXED_ADD + '\nfunc User() {}\n')
+    at.take_back()
+    return None if at.text('a.go') == ADD + '\nfunc User() {}\n' else 'their function is gone'
+
+
+def proof_then_works():
+    at = Stopped(paths=())
+    at.play(asked('Fix the crash.'), post('Bash', command='bug-fix-guard.py \\\n --proof "TestOld fails"'))
+    old = '--- FAIL: TestOld (0.00s)\nFAIL\n'
+    at.fix('a.go', ADD, ran(old))
+    at.fix('a.go', FIXED_ADD, ran(PASS))
+    at.fix('b.go', ADD, ran(old))
+    return at.play(pre('Write', file_path='b.go', content=FIXED_ADD))
+
+
+def debug_test_passes():
+    at = Stopped()
+    at.put('a_test.go', TEST)
+    at.fix('print_test.go', 'package a\n\nfunc TestPrint(t *testing.T) {}\n', ran(PASS, 'go test -v -run TestPrint .'))
+    return at.play(FIX)
+
+
+def undone(text):
+    at = Stopped(paths=('a.go',))
+    at.fix('a.go', ADD.replace('-', '*'), shell('ls'))
+    at.fix('a.go', text)
+    return at.play(FIX)
+
+
+def half_taken_back():
+    at = Stopped(paths=('a.go',))
+    at.fix('a.go', FIXED_ADD + 'var x = 1\n', shell('ls'))
+    at.put('a.go', FIXED_ADD + 'var x = 1\nvar y = 1\n')
+    at.play(ran(FAIL), found('b'))
+    at.fix('a.go', FIXED_ADD + 'var x = 1\n')
+    at.fix('a.go', FIXED_ADD)
+    return at.play(FIX)
+
+
+def bracket_above():
+    above = 'package a\n\nfunc Add(a, b int) int {\n\tprintln(`(`) // (\n\treturn a + b\n}\n'
+    at = Stopped(first=above.replace('+', '-'), paths=('a.go',))
+    at.fix('a.go', above)
+    at.fix('a.go', above.replace('+', '*'))
+    return at.play(change('a * b', 'a / b'))
+
+
 def last_word(events):
     """Play the events; return what the guard tells the user about the last one."""
     state = tempfile.mkdtemp()
@@ -361,6 +641,70 @@ def main():
          partial(module, {'a.go': ADD, 'b.go': 'package a\n\nfunc One() int { return 1 }\n',
                           'kept_test.go': (KEPT % '1').replace('Add(4, 0)', 'One()')}, *began, ('a.go', FIXED_ADD),
                  ('b.go', 'package a\n'), ('b.go', None), ran(PASS), stop()), 'no longer finish or compile'),
+    ]
+    lines = 'package a\n\nfunc Add(a, b int) int {\n\treturn a - b\n}\n'
+    tried = [*began, ('a.go', lines.replace('-', '*')), ran(FAIL), ('a.go', lines.replace('-', '/')), ran(FAIL)]
+    prints = lines.replace('\treturn', '\tfmt.Println(a, b)\n\treturn').replace('a\n', 'a\n\nimport "fmt"\n', 1)
+    turned = 'package a\n\n}\n\treturn a / b\nfunc Add(a, b int) int {\n'
+    slow += [
+        ('stopped, a print on top of the last fix - should allow',
+         partial(module, {'a.go': lines}, *tried, change('\treturn', '\tfmt.Println(a, b)\n\treturn')), None),
+        ('stopped, a print in the code put back - should allow',
+         partial(module, {'a.go': lines}, *tried, pre('Write', file_path='a.go', content=prints)), None),
+        ('stopped, code put back by hand - should allow',
+         partial(module, {'a.go': lines}, *tried, pre('Write', file_path='a.go', content=lines)), None),
+        ('stopped, code put back with an edit - should allow',
+         partial(module, {'a.go': lines}, *tried, change('a / b', 'a - b')), None),
+        ('stopped, another fix with an edit - should refuse',
+         partial(module, {'a.go': lines}, *tried, change('a / b', 'a + b')), 'in a row'),
+        ('stopped, one of several edits is a fix - should refuse',
+         partial(module, {'a.go': lines}, *tried, pre('MultiEdit', file_path='a.go', edits=[
+             {'old_string': '\treturn', 'new_string': '\tprintln(a)\n\treturn'}, {'old_string': 'a / b', 'new_string': 'a + b'}])),
+         'in a row'),
+        ('stopped, lines of the original left out - should refuse',
+         partial(module, {'a.go': lines}, *tried, pre('Write', file_path='a.go', content='package a\n')), 'in a row'),
+        ('stopped, the same lines in another order - should refuse',
+         partial(module, {'a.go': lines}, *tried, pre('Write', file_path='a.go', content=turned)), 'in a row'),
+        ('prints only, the test still fails - should not count as a fix',
+         partial(module, {'a.go': lines}, *began, ('a.go', lines.replace('-', '*')), ran(FAIL), ('a.go', lines), ran(FAIL),
+                 ('a.go', prints), ran(FAIL), change('a - b', 'a + b')), None),
+        ('stopped, a print over several lines and in an import block - should allow',
+         partial(module, {'a.go': lines}, *tried, pre('Write', file_path='a.go', content=lines.replace('-', '/').replace(
+             'a\n', 'a\n\nimport (\n\t"fmt"\n)\n', 1).replace('\treturn', '\tfmt.Printf(\n\t\t"%d (\\n",\n\t\ta,\n\t)\n\treturn'))), None),
+        ('stopped, a bracket in a print hides a fix - should refuse',
+         partial(module, {'a.go': lines}, *tried, change('\treturn a / b', '\tprintln("(")\n\treturn a + b')), 'in a row'),
+        ('fix that worked, then two that did not - should take back only those', earlier_bug_stays, None),
+        ('new message from the user - should start again', earlier_task_stays, None),
+        ('folder of a changed file is gone - should restore everything', folder_gone, None),
+        ('one file under two spellings - should restore the first version', two_spellings, None),
+        ('file changed after the last edit - should say so', changed_by_a_person, None),
+        ('file made by a person after a refused write - should stay', made_by_a_person, None),
+        ('one failed fix, undone, test run again - should not count', undone_by_hand, None),
+        ('second fix undone before the run - should not count', undone_before_the_run, None),
+        ('stopped, file with Windows line ends - should refuse a fix and allow a print', windows_lines, None),
+        ('another package passes - should stay stopped',
+         partial(other_package_passes, 'go test ./other', 'ok  \texample.com/x/other\t0.1s\n'), 'in a row'),
+        ('another test passes - should stay stopped',
+         partial(other_package_passes, 'go test -run TestOther .', 'ok  \texample.com/x\t0.1s\n'), 'in a row'),
+        ('own test passes - should no longer be stopped',
+         partial(other_package_passes, 'go test .', 'ok  \texample.com/x\t0.1s\n'), None),
+        ('stopped, a fix that looks like a print: log.Fatal - should refuse',
+         partial(module, {'a.go': lines}, *tried, change('\treturn', '\tlog.Fatal(1)\n\treturn')), 'in a row'),
+        ('stopped, a fix that looks like a print: p := 2 - should refuse',
+         partial(module, {'a.go': lines}, *tried, change('\treturn', '\tp := 2\n\treturn')), 'in a row'),
+        ('stopped, a fix below a print with a bracket in a comment - should refuse',
+         partial(module, {'a.go': lines}, *tried, change('\treturn a / b', '\tprintln(`(`) // (\n\treturn a + b')), 'in a row'),
+        ('stopped, a name of a package in a list - should refuse',
+         partial(module, {'a.go': lines}, *tried, change('\treturn', '\t"os"\n\treturn')), 'in a row'),
+        ('a person edits between two fixes - should say so', person_in_between, None),
+        ('a person edits after the code was taken back - should keep it', taken_back_then_a_person, None),
+        ('fix that worked after --proof - should count from there', proof_then_works, None),
+        ('a new test that only prints passes - should stay stopped', debug_test_passes, 'in a row'),
+        ('second fix undone back to the first - should not count', partial(undone, FIXED_ADD), None),
+        ('second fix undone, a print stays - should not count', partial(undone, 'import "fmt"\n' + FIXED_ADD), None),
+        ('own changes taken back bit by bit - should not count', half_taken_back, None),
+        ('stopped, a fix below a print that was there with a bracket in a comment - should refuse', bracket_above, 'in a row'),
+        ('code put back with the command - should restore it, keep a copy and leave the test', taken_back, None),
     ]
     with ThreadPoolExecutor(6) as pool:
         cases += [(name, run.result(), want) for name, run, want in [(n, pool.submit(f), w) for n, f, w in slow]]

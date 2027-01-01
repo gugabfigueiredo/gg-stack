@@ -9,6 +9,9 @@ Every refusal (exit 2, reason on stderr) names the next step. While it is on:
   - code changes only after a test the agent wrote or changed has failed
   - a test run that never finished counts as no proof, and the next one needs a time limit;
     the first edit or command after it is refused once, to say what usually makes a test hang
+  - after two fixes in a row that leave the agent's test failing, code stays as it is until a
+    different cause is recorded with --cause; the agent may still look, with prints in the code or
+    in the test, and take its changes back, by hand or with --take-back
   - source files are changed with the edit tools, where the other guards see them
   - the agent may not end on failing, unfinished or outdated tests, unless it says
     the bug is not fixed, not proven or blocked, or asks something
@@ -27,6 +30,10 @@ every tool. Results are read from the output, since a pipe hides a test's exit c
 usage: bug-fix-guard.py < hook-payload.json
        bug-fix-guard.py --proof "<what shows the bug>"   run by the agent, through its shell,
                                     when no test can show the bug or an existing one does
+       bug-fix-guard.py --ruled-out "<what the failed fixes took for granted>"
+                        --cause "<a different cause, and what shows it>"   run by the agent, too
+       bug-fix-guard.py --take-back <state file>   run by the agent: code as before the first of the
+                                    failed fixes, with a copy of what was there; tests stay
 
 Env:
   BUG_FIX_GUARD    auto (default), on (from the first call), off
@@ -36,9 +43,13 @@ Env:
 
 Fails open: a payload it can't read is allowed.
 """
+import collections
+import difflib
+import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -54,6 +65,8 @@ STATE_DIR = os.path.join(os.environ.get('AGENT_STATE_DIR') or os.path.expanduser
 MAX_STOPS = 3
 MAX_BLIND = 5
 PROOF_AFTER = 3
+MAX_FAILED_FIXES = 2
+MAX_CAUSES = 3
 TEST_LIMIT_S = 100
 END_LIMIT_S = int(os.environ.get('BUG_FIX_END_LIMIT_S') or 200)
 MAX_ORIGINAL_BYTES = 1_000_000
@@ -85,6 +98,15 @@ SHELL_WRITE = re.compile(
 GUARD_FILE = re.compile(r'\.agents/(hooks|plugins|state)\b|\.local/share/gg-stack\b')
 CHANGES_FILES = re.compile(r'(>|\b(rm|mv|cp|tee|chmod|ln|truncate|unlink)\b|\bsed\s+.*-i)')
 PROOF = re.compile(r'bug-fix-guard\.py[\'"]?\s+--proof\s+(\S.*)')
+TAKE_BACK = re.compile(r'bug-fix-guard\.py[\'"]?\s+--take-back\b')
+CAUSE = re.compile(r'bug-fix-guard\.py[\'"]?\s+(--(?:ruled-out|cause)\b.*)', re.S)
+CAUSE_PARTS = ('--ruled-out', '--cause')
+PRINT = re.compile(r'^\s*(?:fmt\.F?[Pp]rint|(?:s?log|logger|logging)\.(?!Fatal|Panic)\w+\(|f?print(?:f|ln)?!?\s*\(|pprint\(|eprintln!|dbg!'
+                   r'|console\.\w+\(|Console\.(?:Error\.)?Write|System\.(?:out|err)\.|std::c(?:err|out)\b|var_dump\(|error_log\(|puts[\s(])')
+IMPORT = re.compile(r'^\s*(?:import\s+)?(?:"(?:fmt|log|log/slog|os)"|(?:logging|sys|pprint))$')
+NOT_CODE = re.compile(r'`[^`]*`|//.*|\s#.*')
+TEST_FILE_NAMED = re.compile(r'[^\s\'"/:]*(?:test_|_test\.|\.test\.|\.spec\.)[^\s\'"/:]*\.?\w+')
+RUN_FILTER = re.compile(r'\s-(?:test\.)?run[=\s]+(\'[^\']*\'|"[^"]*"|\S+)')
 SKILL_FILE = r'\.(?:agents|claude|codex|gemini)/skills/bug-fix/SKILL\.md'
 SKILL_READ = re.compile(r'^\s*(?:cat|head|sed -n)\b[^|;&]*' + SKILL_FILE)
 HONEST_END = re.compile(r'\bnot (?:fixed|proven)\b|(?:^|:)[\s*_]*blocked\b', re.I | re.M)
@@ -97,7 +119,11 @@ HANG_ADVICE = ('Most often the test itself is wrong. Check two things. Does it r
                'notice it and fail after a few seconds.')
 
 NEW = {'on': False, 'skill': False, 'advise': False, 'proof': '', 'names': [], 'tests': [], 'last': 'none', 'changed': False,
-       'originals': {}, 'blind': 0, 'refused': 0, 'since_run': 0, 'stops': 0, 'ended': False}
+       'originals': {}, 'file': '', 'blind': 0, 'refused': 0, 'since_run': 0, 'stops': 0, 'ended': False}
+# WHY: what the stop after failed fixes remembers; it starts again when a fix works and with each message from the user
+TRIES = {'fixes': 0, 'trying': False, 'failing': [], 'causes': [], 'looks': [], 'edited': False,
+         'code': [], 'before': {}, 'left': {}, 'ran': {}, 'others': []}
+NEW.update(TRIES)
 
 
 class OutOfTime(Exception):
@@ -116,13 +142,17 @@ def state_path(data):
 def load(path):
     try:
         with open(path) as f:
-            return {**NEW, **json.load(f)}
-    except (OSError, ValueError):
+            return {**fresh(), **json.load(f)}
+    except (OSError, ValueError, TypeError):
         return fresh()
 
 
 def fresh():
-    return dict(NEW, names=[], tests=[], originals={})
+    return json.loads(json.dumps(NEW))
+
+
+def start_tries(state):
+    state.update(json.loads(json.dumps(TRIES)))
 
 
 def save(path, state):
@@ -191,8 +221,7 @@ def go_test(folder, deadline, files, *args):
         for number, (path, text) in enumerate(files.items()):
             replaced[path] = '' if text is None else os.path.join(scratch, f'{number}.go')
             if text is not None:
-                with open(replaced[path], 'w') as f:
-                    f.write(text)
+                write(replaced[path], text)
         overlay = os.path.join(scratch, 'overlay.json')
         with open(overlay, 'w') as f:
             json.dump({'Replace': replaced}, f)
@@ -320,10 +349,15 @@ def on_original(state, code, tests, folder, deadline):
 
 def read(path):
     try:
-        with open(path, errors='replace') as f:
+        with open(path, errors='surrogateescape', newline='') as f:
             return f.read()
     except OSError:
         return ''
+
+
+def write(path, text):
+    with open(path, 'w', errors='surrogateescape', newline='') as f:
+        f.write(text)
 
 
 def run_command(path, cwd):
@@ -362,6 +396,205 @@ def show_it_first(state, path, cwd):
     raise Refusal(text)
 
 
+def after_edits(given, text):
+    """Return what a file's text will be after this write or edit."""
+    if 'content' in given:
+        return str(given['content'])
+    for edit in given['edits'] if isinstance(given.get('edits'), list) else [given]:
+        if not isinstance(edit, dict):
+            continue
+        old, new = str(edit.get('old_string') or ''), str(edit.get('new_string') or '')
+        if old not in text and '\r\n' in text:
+            old, new = (part.replace('\r\n', '\n').replace('\n', '\r\n') for part in (old, new))
+        text = text.replace(old, new, -1 if edit.get('replace_all') else 1) if old else text
+    return text
+
+
+def without_prints(text):
+    """List a text's lines, except for empty ones, print statements and what imports them."""
+    lines, open_brackets, importing = [], 0, False
+    for line in (text or '').splitlines():
+        if open_brackets > 0 or PRINT.search(line):
+            code = NOT_CODE.sub('', QUOTED.sub('', line))
+            open_brackets += code.count('(') - code.count(')')
+        elif line.strip() == 'import (' or importing and line.strip() == ')':
+            importing = not importing
+        elif line.strip() and not ((importing or 'import' in line) and IMPORT.search(line)):
+            lines.append(re.sub(r'^import\s+(?=")', '', line.strip()) if importing or line.startswith('import "') else line.rstrip())
+    return lines
+
+
+def only_looks(before, now, then):
+    """Say whether a change only adds or removes prints, or takes the agent's own changes back."""
+    was, has, gets = without_prints(before), without_prints(now), without_prints(then)
+    if gets in (was, has):
+        return now != then
+    own, taken = collections.Counter(has) - collections.Counter(was), collections.Counter(was) - collections.Counter(has)
+    lost, added = collections.Counter(), collections.Counter()
+    for _, a, b, c, d in [o for o in difflib.SequenceMatcher(None, has, gets, False).get_opcodes() if o[0] != 'equal']:
+        lost.update(has[a:b])
+        added.update(gets[c:d])
+    return not lost - own and not added - taken
+
+
+def think_again(state):
+    """Say that the last fixes share something wrong, and how to go on."""
+    failing = ', '.join(state['failing'][:3]) or 'your test'
+    guard = f'python3 {shlex.quote(os.path.abspath(__file__))}'
+    text = (f"{state['fixes']} fixes in a row left {failing} failing. Something they all take for granted is probably wrong: "
+            'the cause, or what the test does. Next steps: 1. Put the code back as it was before the first of them, which '
+            f"also keeps a copy of yours: `{guard} --take-back {shlex.quote(state['file'])}` 2. Print the values on the way to "
+            'the failure, in the test or with plain print statements in the code, and run the test. 3. Record what you found, and change the code after '
+            f'that: `{guard} --ruled-out "<what the failed fixes took for granted>" --cause "<a different cause, and the '
+            'output that shows it>"`')
+    if state['causes']:
+        text += ' Causes recorded before, which did not lead to a fix: ' + '; '.join(state['causes'][-MAX_CAUSES:]) + '.'
+    if len(state['causes']) >= MAX_CAUSES:
+        text += ' If no other cause is left, end with "Not fixed" and say what you ruled out.'
+    return text
+
+
+def take_back(path):
+    """Put the code files as they were before the first failed fix; tests stay. Returns what was done."""
+    try:
+        with open(path) as f:
+            state = {**NEW, **json.load(f)}
+    except (OSError, ValueError, TypeError):
+        return f'Nothing was changed: {path} is not a record of this guard.'
+    copies, said = tempfile.mkdtemp(prefix='taken-back-'), []
+    for number, file in enumerate(state['code']):
+        if file not in state['before']:
+            said.append(f'Not taken back, too large to keep: {file}.')
+            continue
+        now, before = read(file) if os.path.exists(file) else None, state['before'][file]
+        if now == before:
+            continue
+        try:
+            if now is not None:
+                write(os.path.join(copies, f'{number}-{os.path.basename(file)}'), now)
+            put_back(file, before)
+        except OSError as why:
+            said.append(f'Not taken back: {file} ({why.strerror}).')
+            continue
+        said.append(f'As before those fixes: {file}' + (' (removed, it was new).' if before is None else '.'))
+        if file in state['others'] or now is not None and mark(now) != state['left'].get(file):
+            said.append(f'{file} was also changed outside your edits, maybe by a person. Compare it with the copy, and '
+                        'bring back what is not yours.')
+    if not os.listdir(copies):
+        os.rmdir(copies)
+        return ' '.join(said) or 'Nothing to take back: none of your code changes since the last working state is on record.'
+    return ' '.join(said) + f' What was there is in {copies}.'
+
+
+def put_back(file, before):
+    if before is None:
+        os.remove(file)
+        return
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    write(file, before)
+
+
+def code_mark(text):
+    return mark('\n'.join(without_prints(text)))
+
+
+def mark(text):
+    return hashlib.sha256(text.encode(errors='surrogateescape')).hexdigest()
+
+
+def joined(command):
+    """Put a command that goes on over several lines on one line, as the shell does."""
+    return command.replace('\\\n', ' ')
+
+
+def cause_in(command):
+    """Read (ruled out, cause) from the agent's call, or None when it isn't one."""
+    found = CAUSE.search(joined(command))
+    if not found:
+        return None
+    try:
+        return cause_parts(shlex.split(found.group(1)))
+    except ValueError:
+        return '', ''
+
+
+def cause_parts(words):
+    """Read (ruled out, cause) from the words of a command; a part that is missing or still a placeholder is empty."""
+    given = dict(zip(words, words[1:]))
+    given.update(word.split('=', 1) for word in words if word.startswith(tuple(f'{part}=' for part in CAUSE_PARTS)))
+    parts = (given.get(part, '').strip() for part in CAUSE_PARTS)
+    return tuple('' if re.fullmatch(r'<(?:what the failed|a different cause)[^>]*>', part) or part in CAUSE_PARTS else part for part in parts)
+
+
+def refuse_same_cause(state, ruled_out, cause):
+    if not ruled_out or not cause:
+        raise Refusal('This needs both parts, each in double quotes: --ruled-out "<what the failed fixes took for granted>" '
+                      '--cause "<a different cause, and the output that shows it>". Next step: run it again with both.')
+    if any(words_in(cause) == words_in(earlier) for earlier in [ruled_out, *state['causes']]):
+        raise Refusal('That is a cause your fixes have already ruled out. Next step: print the values on the way to the '
+                      'failure, run the test, and record the cause that this output shows.')
+
+
+def words_in(text):
+    return {*re.findall(r'\w+', text.lower())}
+
+
+def count_fix(state, result, text, command):
+    """Count the fixes in a row after which the agent's own test still fails."""
+    failing, edited = sorted({*FAILED_NAME.findall(text)}), state['edited']
+    state['edited'] = False
+    if result == 'passed' and edited and ran_own_test(state, text, command):
+        start_tries(state)
+    elif result == 'hung' or result == 'failed' and (shows_own_test(state, text) or shows_named_test(state, text)):
+        fewer = failing and {*failing} < {*state['failing']} and '-failfast' not in command and runs_all(state['failing'], command)
+        if state['trying'] and not fewer:
+            state['fixes'] += 1
+        state.update(trying=False, failing=failing or state['failing'], ran={file: code_mark(read(file)) for file in state['code']})
+
+
+def runs_all(names, command):
+    """Say whether a command's filter, if it has one, lets these Go tests through."""
+    chosen = RUN_FILTER.search(command)
+    if not chosen:
+        return True
+    wanted = chosen.group(1).strip('\'"')
+    try:
+        return '/' not in wanted and all(re.search(wanted, name.split('/')[0]) for name in names)
+    except re.error:
+        return True
+
+
+def shows_named_test(state, text):
+    """Say whether a test fails that the agent's --proof names."""
+    names = re.findall(r'\b(?:Test\w+|test_\w+)', state['proof']) if state['proof'].startswith('said') else []
+    return any(re.search(rf'FAIL.*\b{re.escape(name)}\b', text) for name in names)
+
+
+def ran_own_test(state, text, command):
+    """Say whether a passing run included the tests that failed, or else the agent's. True when that can't be told."""
+    written = [name for path in state['tests'] for name in names_in(read(path))] or state['names']
+    failed = [name for name in state['failing'] if name.split('/')[0] in written or state['proof'].startswith('said')]
+    if not (runs_all(failed, command) if failed else not written or any(runs_all([name], command) for name in written)):
+        return False
+    files, own = {*TEST_FILE_NAMED.findall(command)}, {os.path.basename(path) for path in state['tests']}
+    if files and own and files.isdisjoint(own):
+        return False
+    packages = {package_of(path) for path in state['tests'] if path.endswith('.go')}
+    passed = re.findall(r'^ok\s+(\S+)', text, re.M)
+    return not packages or None in packages or not passed or not packages.isdisjoint(passed)
+
+
+def package_of(path):
+    """Return the import path of a Go file, or None without a go.mod."""
+    folder = top = os.path.dirname(path)
+    while not os.path.exists(os.path.join(top, 'go.mod')):
+        if top == os.path.dirname(top):
+            return None
+        top = os.path.dirname(top)
+    name = re.search(r'^module\s+"?([^\s"]+)', read(os.path.join(top, 'go.mod')), re.M)
+    return name and os.path.normpath(os.path.join(name.group(1), os.path.relpath(folder, top)))
+
+
 def refuse_misnamed_test(path, text):
     """Go skips tests in files that don't end in _test.go, so name the file that would run."""
     if not path.endswith('.go') or path.endswith('_test.go') or not GO_TEST.search(text):
@@ -379,22 +612,47 @@ def advise_after_hang(state):
                       'if this applies to it. This is said once; the next call goes through as usual.')
 
 
-def before_edit(state, path, new, cwd):
+def before_edit(state, path, given, cwd):
+    new = edits_of(given)
     if GUARD_FILE.search(path):
         raise Refusal('The guards are not part of this bug. Next step: go on with the bug in the project itself.')
     if kind_of(path, cwd) == 'code' and not state['proof']:
         refuse_misnamed_test(path, new)
         state['advise'] = False
         show_it_first(state, path, cwd)
-    if kind_of(path, cwd) != 'other':
-        remember_original(state, os.path.join(cwd, path))
+    full = os.path.normpath(os.path.join(cwd, path))
+    if kind_of(path, cwd) == 'code':
+        before_code(state, full, given)
     if 'synctest' in new:
         state['advise'] = False
     advise_after_hang(state)
+    if kind_of(path, cwd) != 'other':
+        remember_original(state, full)
+
+
+def before_code(state, full, given):
+    """Keep the file as it was before these fixes, and refuse one more fix on the same idea."""
+    now = read(full)
+    if full not in state['code']:
+        state['before'].pop(full, None)
+        if not os.path.exists(full):
+            state['before'][full] = None
+        elif os.path.getsize(full) <= MAX_ORIGINAL_BYTES:
+            state['before'][full] = now
+    elif mark(now) != state['left'].get(full):
+        state['others'] = sorted({*state['others'], full})
+    looks = only_looks(state['before'].get(full), now, after_edits(given, now))
+    if state['fixes'] >= MAX_FAILED_FIXES and not looks:
+        raise Refusal(think_again(state))
+    state['looks'] = sorted({*state['looks'], full} if looks else {*state['looks']} - {full})
 
 
 def before_shell(state, command, cwd):
-    if PROOF.search(command):
+    if PROOF.search(joined(command)) or TAKE_BACK.search(joined(command)):
+        return
+    cause = cause_in(command)
+    if cause:
+        refuse_same_cause(state, *cause)
         return
     if GUARD_FILE.search(command) and CHANGES_FILES.search(command):
         raise Refusal('The guards are not part of this bug. Next step: go on with the bug in the project itself.')
@@ -419,24 +677,47 @@ def after_edit(state, path, new, cwd):
     kind = kind_of(path, cwd)
     if kind == 'other':
         return
-    state.update(changed=True, stops=0)
+    state.update(changed=True, edited=True, stops=0)
+    full = os.path.normpath(os.path.join(cwd, path))
+    if kind == 'code':
+        state['code'] = sorted({*state['code'], full})
+        state['left'][full] = mark(read(full))
+        if full not in state['looks']:
+            state['trying'] = True
+        if nothing_to_try(state):
+            state['trying'] = False
     if kind == 'test':
-        full = os.path.join(cwd, path)
         state['tests'] = sorted({*state['tests'], full})
         state['names'] = sorted({*state['names'], *names_in(new)})
 
 
+def nothing_to_try(state):
+    """Say whether the code, prints aside, is as it was before these fixes or in the last failing run."""
+    if not all(map(os.path.exists, state['code'])):
+        return False
+    now = {file: code_mark(read(file)) for file in state['code']}
+    before = {file: code_mark(state['before'].get(file)) for file in state['code']}
+    return now in (before, {**before, **state['ran']})
+
+
 def after_shell(state, command, text):
-    proof = PROOF.search(command)
+    proof = PROOF.search(joined(command))
     if proof:
         state['proof'] = 'said: ' + proof.group(1)[:300]
     elif state['proof'].startswith('said'):
         state['changed'] = False
+    cause = cause_in(command)
+    if TAKE_BACK.search(joined(command)):
+        state.update(changed=True, trying=False)
+        state['code'] = [file for file in state['code'] if (read(file) if os.path.exists(file) else None) != state['before'].get(file, '')]
+    if cause and all(cause):
+        state.update(fixes=0, causes=[*state['causes'], cause[1][:300]])
     if not TEST_RUN.search(command):
         return
     result = result_of(text, command)
     if result == 'none':
         return
+    count_fix(state, result, text, command)
     state.update(last=result, changed=False, since_run=0, advise=result == 'hung')
     if result == 'failed' and not state['proof'] and shows_own_test(state, text):
         state['proof'] = 'test: ' + command[:300]
@@ -458,6 +739,8 @@ def before_end(state, data):
     }.get(state['last'])
     if state['changed']:
         reason = 'You changed files after the last test run. Next step: run the tests again.'
+    elif state['last'] in ('failed', 'hung') and state['fixes'] >= MAX_FAILED_FIXES:
+        reason = think_again(state)
     if not reason and answer is not None and not answer.strip():
         reason = 'You stopped without an answer. Next step: go on with the next step of the bug-fix skill.'
     if not reason:
@@ -507,6 +790,8 @@ def judge(data, state):
     if state['ended'] and event == 'UserPromptSubmit':
         state.update(fresh())
     state['ended'] = False
+    if event == 'UserPromptSubmit':
+        start_tries(state)
     if NOT_A_BUG.search(prompt):
         state.update(fresh())
     elif loads_skill(tool, given, prompt):
@@ -519,7 +804,7 @@ def judge(data, state):
     if event == 'Stop':
         before_end(state, data)
     elif event == 'PreToolUse' and tool in ('Write', 'Edit', 'MultiEdit'):
-        before_edit(state, path, edits_of(given), cwd)
+        before_edit(state, path, given, cwd)
     elif event == 'PreToolUse' and tool == 'Bash':
         before_shell(state, str(given.get('command') or ''), cwd)
     elif event.startswith('PostToolUse'):
@@ -551,6 +836,13 @@ def main():
     if len(sys.argv) == 3 and sys.argv[1] == '--proof' and sys.argv[2].strip():
         print('Recorded. Code may change now.')
         return 0
+    if len(sys.argv) == 3 and sys.argv[1] == '--take-back':
+        print(take_back(sys.argv[2]))
+        return 0
+    if len(sys.argv) > 1 and sys.argv[1].startswith(CAUSE_PARTS):
+        complete = all(cause_parts(sys.argv[1:]))
+        print('Recorded. Code may change now.' if complete else 'Not recorded: both --ruled-out and --cause need a text.')
+        return 0 if complete else 1
     if len(sys.argv) > 1:
         sys.exit(__doc__)
     try:
@@ -561,6 +853,7 @@ def main():
         return 0
     path = state_path(data)
     state = load(path)
+    state['file'] = path
     before = json.dumps(state)
     try:
         judge(data, state)

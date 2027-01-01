@@ -12,7 +12,7 @@ with the reason. None knows which agent it serves: `agy-adapter.py` and `goose-a
 | `skill-route-guard` | starting a branch or a PR by hand | asks | yes | no | yes |
 | `fresh-guard` | work in a checkout that is behind | yes | yes | no | yes |
 | `file-guard` | two sessions in one file, and writes from an old version | yes | no | no | no |
-| `bug-fix-guard` | fixing before a test fails, ending before it passes | no | no | yes | no |
+| `bug-fix-guard` | fixing before a test fails, a third fix on the same idea, ending before the test passes | no | no | yes | no |
 | `plan-gate` | a plan in plan mode that isn't CATS | yes | no | no | no |
 
 Not guards: `session-digest.sh` tells where the repo stands, `plan-trigger.py` reminds of the plan
