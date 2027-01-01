@@ -35,7 +35,8 @@ not uploaded there.**
 ```bash
 scripts/plan.sh show  [--task <slug> [--archived]] [--part <text in a heading>]
 scripts/plan.sh list  [--all | --archived]
-scripts/plan.sh save  --task <slug> [--repos a,b] [--file f]
+scripts/plan.sh open  --task <slug>      # a copy to edit; prints its path
+scripts/plan.sh save  --task <slug> [--repos a,b] [--file <that copy>]
 scripts/plan.sh refresh [--task <slug>]
 scripts/plan.sh ignore|unignore --task <slug>
 scripts/plan.sh archive --task <slug> [--confirm]
@@ -43,6 +44,25 @@ scripts/plan.sh unarchive --task <slug>
 scripts/plan.sh check [file]       # CATS gate only, saves nothing
 scripts/plan.sh template
 ```
+
+**Every change starts with `open`.** Other sessions, and your own helpers, save
+to the same plan.
+
+1. `open` writes a copy of the plan as it is now and prints its path.
+2. Edit that file in place: put your change in, keep the rest. Never replace it
+   with text you already have; that removes what others added.
+3. `save --file <path>`. It prints the lines of the plan it removed, and the file that
+   keeps the text from before: if one wasn't yours to remove, open again and put it
+   back. The copy is used up; the next
+   change is `open` again.
+
+A helper that changes the plan runs its own `open`; two never share a copy.
+
+Keep the copy's first line, it says which version you started from. When the
+plan was saved meanwhile, `save` refuses, shows what the other one wrote and
+changes nothing: open again and put your change into the new copy. Don't save
+text you read or wrote earlier in the session, and don't save what `show`
+prints; it adds the live state of cards.
 
 **Tracking the work is the plan's job.** `show` is the answer to "where are
 we" — the `here` line, a progress line, then the body with each card's live

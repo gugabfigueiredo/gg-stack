@@ -40,5 +40,5 @@ if [ "$mode" = gate ]; then
 	exit 0
 fi
 
-msg="Plan approved. Plan mode's file is scratch and will be overwritten; record the plan now: $plansh save --task <slug>${file:+ --file $file} (for an existing task, $plansh show --task <slug> first and fold this in)."
+msg="Plan approved. Plan mode's file is scratch and will be overwritten; record the plan now: $plansh save --task <slug>${file:+ --file $file} (for an existing task, $plansh open --task <slug>, fold this into the file it prints, and save that file)."
 jq -n --arg m "$msg" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}'

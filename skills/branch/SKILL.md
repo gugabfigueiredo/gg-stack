@@ -40,9 +40,10 @@ short; cross-repo asides go in chat. Pipe the body through the `cats` skill's
 New work in a planned task is a new `###` block under the plan's `## Approach`,
 `### ABC-123 — <slice>` with a card and `### (no card) — <slice>` without, with
 one Case and one Target line; move ` - YOU-ARE-HERE` onto it if the work goes
-there next. Save with the `plan` skill's
-`scripts/plan.sh save --task <slug> --repos <repo>` (body on stdin); the shape
-and rules are that skill's. Never write the branch or PR into it.
+there next. With the `plan` skill's script: `scripts/plan.sh open --task <slug>`,
+edit the file it prints, `scripts/plan.sh save --task <slug> --repos <repo> --file
+<that file>`; the shape and rules are that skill's. Never write the branch or PR
+into it.
 On an existing plan, `show` it first, and if it is STALE, `refresh` before
 cutting the branch.
 

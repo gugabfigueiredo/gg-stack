@@ -32,4 +32,3 @@ Target: <...>
 
 ## Story
 <what this task left behind — follow-ups, cards raised. Delete if nothing yet.>
-EOF

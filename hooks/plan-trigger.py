@@ -15,9 +15,9 @@ import sys
 
 DEFAULT = r'\b(save|record|lock(\s+in)?|update|keep)\b[^.?!\n]{0,30}\bplan\b'
 NOTE = ('The human asked for the plan to be recorded. Write it as CATS with '
-        '~/.agents/skills/plan/scripts/plan.sh save --task <slug> (start from '
-        '`plan.sh template`; for an existing task, `plan.sh show` first and '
-        'fold this in). Move the YOU-ARE-HERE tag to where the work is now.')
+        '~/.agents/skills/plan/scripts/plan.sh: `open --task <slug>` prints the '
+        'path of a fresh copy (the template for a new task), fold this into that '
+        'file, then `save --task <slug> --file <path>`. Move the YOU-ARE-HERE tag to where the work is now.')
 
 
 def main():

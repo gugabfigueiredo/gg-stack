@@ -56,7 +56,7 @@ Which agent runs which guard: [hooks/README.md](hooks/README.md).
 | Rule | Check | Effect | Proven by |
 |---|---|---|---|
 | A card or PR has the CATS shape | `cats-check.sh` | fails | `skills/cats/scripts/test-cats-check.sh` |
-| A plan has a Case, an Approach, a Target and one place marked as now | `plan.sh` | fails | `skills/plan/scripts/test-plan.sh` |
+| A plan has a Case, an Approach, a Target and one place marked as now, and is never saved from an old copy | `plan.sh` | fails | `skills/plan/scripts/test-plan.sh` |
 | A branch is complete, ahead and tested when it is pushed; without tests to run it says so | `pr-preflight.sh` | fails | `skills/pr/scripts/test-preflight.sh` |
 | A PR says what its diff holds | `pr-verify-body.sh` | warns | `skills/pr/scripts/test-verify-body.sh` |
 | A push doesn't close a PR that builds on the branch | `pr-push-guard.sh` | fails | `skills/pr/scripts/test-push-guard.sh` |
