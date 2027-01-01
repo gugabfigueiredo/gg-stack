@@ -419,31 +419,37 @@ yourself.** There is no list to check against, and a script can't tell a name
 from a word.
 
 1. Run `scripts/deck-text.py <page.html>`. It prints every line of text in the
-   page, also from notes, links and scripts, and a `LOOK` line for each picture.
-2. Read every line and open every picture. Look for people, companies, brands
+   page, also from notes, links and scripts, and a `LOOK` line for each picture
+   and drawing.
+2. Read every line and look at every `LOOK`: open the picture's file; for a
+   drawing (`<svg>`, `<canvas>`) open the screenshot of its slide that
+   `deck-check.sh --shots` made, or one of the report in the same browser. Look for people, companies, brands
    and products, and for what stands for one: an account slug, an id, an email,
    a domain, a handle. Ordinary words can be names (`Patch`, `Notion`); ask what
    the word does in the sentence. What you know from the evidence counts too.
 3. Replace each: `a customer`, `Support`, `the CRM`; in captured output
    `‹account›`, `‹id›`. In a picture: capture it again without the name, or
-   cover it and save a new file. Keep the product and a connector named in the
+   cover it and save a new file. An email, a handle or a link that holds a
+   name goes; don't invent one in its place. Keep the product and a connector named in the
    slide's headline. Not sure: replace it.
-4. Run the script again on the result, and have a reader with a clean context
-   do steps 1 and 2 on it and report its own counts of lines read and pictures
-   opened. Hand over the page and these steps, never the names you found.
+4. Delete the old screenshots and the pictures you replaced: they still show
+   the names. Run the
+   script again on the result, make new screenshots, and have a reader with a clean context
+   do steps 1 and 2 on it and report its own counts of lines read and `LOOK`s
+   looked at. Hand over the page, new screenshots and these steps, never the names you found.
    Something new: replace it and repeat, each time with a new reader.
 5. Tell the user how sure you are, with the counts behind it:
 
 ```
-Names: <high | medium | low> certainty. Read <n of n> lines, <n of n> pictures, <n> readings; the last found <n>.
+Names: <high | medium | low> certainty. Read <n of n> lines, <n of n> pictures and drawings, <n> readings; the last found <n>.
 Replaced: <n> (<kinds, never the names>). Kept: <each name, and why>. Not read: <what, or nothing>.
 ```
 
 | Certainty | When |
 |---|---|
-| high | The last reader had a clean context, reported reading every line and opening every picture, and found nothing new |
+| high | The last reader had a clean context, reported reading every line and looking at every `LOOK`, and found nothing new |
 | medium | Everything was read, but by one reader only, or the last reading still found something |
-| low | Something wasn't read: a picture, a recording, an embedded page |
+| low | Something wasn't read: a picture, a drawing, a recording, an embedded page |
 
 High is not a promise. On low or medium, say what would raise it, and leave
 publishing to the user.

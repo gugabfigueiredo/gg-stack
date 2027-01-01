@@ -62,7 +62,7 @@ demos=$(printf '%s\n' "$slide_per_line" | grep -n -E 'class="slide ([^"]* )?demo
 
 if [[ -n "$shots" ]]; then
     chrome="${WEEKLY_REVIEW_CHROME:-}"
-    for c in google-chrome chromium chromium-browser "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; do
+    for c in google-chrome chromium chromium-browser brave "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; do
         [[ -n "$chrome" ]] && break
         command -v "$c" >/dev/null 2>&1 && chrome="$c"
     done
@@ -70,17 +70,28 @@ if [[ -n "$shots" ]]; then
     grep -Eq '^[[:space:]]*go\(1\);[[:space:]]*$' "$deck" \
         || { echo "no closing go(1); line to swap, so no state can be rendered" >&2; exit 2; }
     mkdir -p "$shots"
+    # WHY: the copy that is rendered lies in another folder, where the deck's pictures aren't. https://html.spec.whatwg.org/multipage/semantics.html#the-base-element
+    home=$(cd "$(dirname "$deck")" && pwd | perl -pe 'chomp; s{([^A-Za-z0-9/._~-])}{sprintf "%%%02X", ord $1}ge')
     shots=$(cd "$shots" && pwd)
     for ((j = 1; j <= n; j++)); do states+=("go($j);"); done
     for j in $demos; do states+=("go($j);window.setBA($j,true);"); done
+    taken=() done_states=$'\n'
     for st in "${states[@]}"; do
+        [[ "$done_states" != *$'\n'"$st"$'\n'* ]] || continue
+        done_states+="$st"$'\n'
         name=$(printf '%s' "$st" | tr -c 'A-Za-z0-9' '_' | sed 's/__*/_/g; s/_$//')
-        ST="$st" perl -pe 's/^(\s*)go\(1\);\s*$/$1$ENV{ST}\n/' "$deck" >"$shots/$name.html"
+        ST="$st" BASE="<base href=\"file://$home/\">" perl -0777 -pe 's/\A(.*^[ \t]*)go\(1\);[ \t\r]*$/$1$ENV{ST}/ms; s/(<head[^>]*>)/$1$ENV{BASE}/i or s/^(\s*<!doctype[^>]*>)?/($1 \/\/ "") . $ENV{BASE}/ie' "$deck" >"$shots/$name.html"
+        rm -f "$shots/$name.png"
         "$chrome" --headless=new --disable-gpu --hide-scrollbars --window-size=1440,900 \
             --virtual-time-budget=3000 --screenshot="$shots/$name.png" "file://$shots/$name.html" \
             >/dev/null 2>&1 || bad "chrome failed on state $st"
         rm -f "$shots/$name.html"
-        [[ -s "$shots/$name.png" ]] && printf 'shot  %s  %s\n' "$shots/$name.png" "$st"
+        [[ -s "$shots/$name.png" ]] || continue
+        printf 'shot  %s  %s\n' "$shots/$name.png" "$st"
+        for other in ${taken[@]+"${taken[@]}"}; do
+            ! cmp -s "$shots/$name.png" "$other" || bad "$name.png is the same picture as $(basename "$other"): $st changed nothing"
+        done
+        taken+=("$shots/$name.png")
     done
 fi
 

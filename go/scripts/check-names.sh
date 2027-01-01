@@ -9,10 +9,13 @@ Fails when a file of this repo, its path, what is staged, or a commit that no
 remote has yet (message, author, paths, added lines) holds a private name: a company, a product, a
 customer, a system it works with. With a file, checks only the commit message in
 it. With --push, reads what git tells a pre-push hook and checks those branches
-and tags: every commit the branch being pushed to doesn't have. Text in UTF-16 isn't read.
+and tags: every commit the branch being pushed to doesn't have. Not found: text in
+UTF-16, a letter like ü in Latin-1 or written as two signs, and a
+name of two words whose halves different commits added.
 
 The names are in a file outside the repo, one Perl regular expression a line,
-matched without regard to case. Spaces around it don't count. One with six letters or more is also found inside
+matched without regard to case. Spaces around it don't count.
+Write the gap in a name as a space: it is then also found over two lines. One with six letters or more is also found inside
 a longer word; a shorter one only where no other letter touches it.
 
 .githooks runs this before a commit, on its message and before a push. Turn that
@@ -43,6 +46,8 @@ if [[ ! -s "$names" ]]; then
 fi
 
 pattern="" spaced=""
+# WHY: a name of two words can be broken over two lines of a comment or a quote, with its mark in between.
+export GAP='\s/#>*;|!\-\\'
 while IFS= read -r name || [[ -n "$name" ]]; do
   name="$(sed -E 's/^[[:space:]]+|[[:space:]]+$//g' <<<"$name")"
   [[ -n "$name" ]] || continue
@@ -53,11 +58,12 @@ while IFS= read -r name || [[ -n "$name" ]]; do
   shortest="$(sed -E 's/\([^()]*\)\?|\[[^]]*\]|.\?|[^[:alpha:]|]//g' <<<"$name" | tr '|' '\n' | awk 'NR == 1 || length < n { n = length } END { print n }')"
   if [[ "$shortest" -ge 6 ]]; then name="(?:$name)"; else name="(?<![[:alpha:]])(?:$name)(?![[:alpha:]])"; fi
   pattern+="${pattern:+|}$name"
-  [[ "$name" != *" "* ]] || spaced+="${spaced:+|}${name// /\\s+}"
+  apart="$(perl -pe 's{\[(?!\^)((?:[^\]]| |\[:space:\])*?(?: |\\s|\[:space:\])(?:\[:space:\]|[^\]])*)\]([+*?]?)|(?:\\[sh]|\\ | )+[+*?]?}{defined $1 ? "[$ENV{GAP}$1]" . (($2 || "+") =~ tr/?/*/r) : "[$ENV{GAP}]+"}ge unless /\[\^/' <<<"$name")"
+  [[ "$apart" == "$name" ]] || spaced+="${spaced:+|}$apart"
 done <"$names"
 
 status=0
-grep -qiP -e "$pattern" <<<"" || status=$?
+grep -qiP -e "$pattern${spaced:+|$spaced}" <<<"" || status=$?
 if [[ "$status" -ne 1 ]]; then
   echo "check-names: a line of $names isn't a usable regular expression, or matches everything" >&2
   exit 1
@@ -114,7 +120,7 @@ commits() {
   history -m --name-only --format= "$@"
   search "$tmp/log"
   : >"$tmp/log"
-  history -p --cc --text --format= "$@"
+  history -p -m --text --format= "$@"
   added "$tmp/log"
 }
 

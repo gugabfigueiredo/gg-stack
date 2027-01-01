@@ -6,7 +6,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
 printf '#!/bin/sh\n[ "$1 $2" = "auth status" ] && exit "${GH_AUTH:-0}"\n[ "$1 $2" = "pr list" ] && echo "[]"\nexit 0\n' >"$tmp/bin/gh"
 chmod +x "$tmp/bin/gh"
-export PATH="$tmp/bin:$PATH" PR_LEDGER="$tmp/ledger" GOFLAGS=-mod=mod GOWORK=off
+export PATH="$tmp/bin:$PATH" PR_LEDGER="$tmp/ledger" GOFLAGS= GOWORK=off
 unset PR_TEST_CMD PR_SESSION_ID AGENT_SESSION_ID
 gi() { git -C "$tmp/r" -c user.name=t -c user.email=t@example.com -c commit.gpgSign=false -c core.hooksPath=/dev/null "$@"; }
 git init -q --bare "$tmp/o"; git init -q -b main "$tmp/r"
@@ -48,6 +48,8 @@ out=$(bash "$here/pr-preflight.sh" -C "$tmp/r" --base base --dry-run 2>&1); rc=$
 if [ "$rc" = 1 ] && grep -q TestS <<<"$out"; then pass=$((pass+1)); echo "PASS  only a file under testdata changed"; else failn=$((failn+1)); echo "FAIL  only a file under testdata changed (exit $rc): $out"; fi
 t 't.Log()'; printf 'go 1.24\n\nuse ./untouched\n' >"$tmp/r/go.work"; gi add .; gi commit -qm work
 expect 0 "in sub passed" "a module that go.work leaves out" GOWORK=
+printf 'go 1.24\n\nuse ./sub\nuse ./nothere\n' >"$tmp/r/go.work"; gi add .; gi commit -qm "broken work"
+expect 1 "nothere" "a go.work that names a module that isn't there" GOWORK=
 gi rm -q go.work; gi commit -qm "no work"
 mkdir "$tmp/r/café"; printf 'module c\n\ngo 1.24\n' >"$tmp/r/café/go.mod"; gi rm -qr sub; gi add .; gi commit -qm cafe
 expect 0 "NOT TESTED: no test files" "a module without tests is said" X=1

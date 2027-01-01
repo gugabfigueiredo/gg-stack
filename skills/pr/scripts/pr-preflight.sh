@@ -94,9 +94,9 @@ run_tests() {
         (
             cd "$TOP/$dir"
             # WHY: a go.work above that leaves a module out makes go refuse it. https://go.dev/ref/mod#workspaces
-            if ! pkgs=$(go list ./... 2>/dev/null); then
-                if pkgs=$(GOWORK=off go list ./... 2>/dev/null); then export GOWORK=off; else pkgs=unknown; fi
-            fi
+            said=$(go list ./... 2>&1 || true)
+            [[ "$said" != *"modules listed in go.work"* ]] || export GOWORK=off
+            pkgs=$(go list ./... 2>/dev/null) || pkgs=unknown
             [[ -z "$pkgs" ]] || go test ./...
         ) || return 1
     done <<<"$MODULES"

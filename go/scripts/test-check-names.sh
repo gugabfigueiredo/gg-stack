@@ -44,7 +44,7 @@ expect() {
 }
 
 holds() {
-  printf "$2" >"$tmp/r/a.txt"
+  printf -- "$2" >"$tmp/r/a.txt"
   expect "$1" "a file with $2"
   rm "$tmp/r/a.txt"
 }
@@ -106,12 +106,25 @@ gi -c user.name=Acmecorp commit -q --allow-empty -m mine
 expect 1 "the author of a commit"
 
 fresh
-gi checkout -qb side && printf 'side\n' >"$tmp/r/c.txt" && gi add . && gi commit -qm side
+gi checkout -qb side && printf 'side\0\n' >"$tmp/r/c.txt" && gi add . && gi commit -qm side
 gi checkout -q main && printf 'main\n' >"$tmp/r/c.txt" && gi add . && gi commit -qm main
 gi merge -q side >/dev/null 2>&1 || true
-printf 'acmecorp\n' >"$tmp/r/c.txt" && gi add . && gi commit -qm merge
+printf 'z\0acmecorp\n' >"$tmp/r/c.txt" && gi add . && gi commit -qm merge
 printf 'clean\n' >"$tmp/r/c.txt" && gi add . && gi commit -qm clean
-expect 1 "a line that only a merge added"
+expect 1 "what only a merge added, in a binary file"
+
+fresh
+gi config diff.hide.textconv 'echo hidden #' && echo '*.txt diff=hide' >"$tmp/r/.gitattributes"
+echo acmecorp >"$tmp/r/b.txt"; gi add . && gi commit -qm add; gi rm -q b.txt && gi commit -qm remove
+expect 1 "behind a filter for diffs"
+
+fresh
+printf 'z\0acmecorp\n' >"$tmp/r/b.txt"; gi add .
+printf 'clean\n' >"$tmp/r/b.txt"; expect 1 "staged in a binary file, and different on disk"
+printf 'z\0acmecorp\n' >"$tmp/r/b.txt"; gi add . && gi commit -qm add; old="$(gi rev-parse HEAD)"
+gi rm -q b.txt && gi commit -qm remove
+expect 1 "a binary file, added and taken out again"
+expect 0 "a push on top of what the remote branch already has" --push <<<"refs/heads/main $(gi rev-parse main) refs/heads/main $old"
 
 fresh
 echo acmecorp >"$tmp/r/b.txt"; gi add .; echo clean >"$tmp/r/b.txt"
@@ -145,6 +158,20 @@ fresh
 printf 'blue otter\nbücherei\n' >"$tmp/names"
 holds 1 'by blue\n  otter\n'
 LC_ALL=C holds 1 'BÜCHEREI\n'
+holds 1 '// by blue\n// otter\n'
+holds 1 '> by blue\n> otter\n'
+holds 0 'blue and otter\n'
+for mark in -- ';' '|' '//!' '#'; do holds 1 "$mark by blue\n$mark otter\n"; done
+holds 1 'by blue \\\\\notter\n'
+for name in 'blue\ otter' 'blue\s+otter' 'blue[ -]otter' 'blue[ -]?otter' 'blue[[:space:]]otter' 'blue  *otter'; do
+  printf '%s\n' "$name" >"$tmp/names"; holds 1 '# by blue\n# otter\n'; holds 1 'blue otter\n'
+done
+printf 'blue[^ ]*otter\n' >"$tmp/names"; holds 0 'blue met the otter\n'
+printf 'blue[ -]*otter\n' >"$tmp/names"; holds 0 'blue                                        x otter\n'
+printf 'blue otter\nbücherei\n' >"$tmp/names"
+mkdir "$tmp/r/bücherei" && : >"$tmp/r/bücherei/a" && gi add . && gi commit -qm add && gi rm -qr bücherei && gi commit -qm remove
+expect 1 "a path with a letter git would quote"
+fresh
 printf 'by blue\notter\n' >"$tmp/r/b.txt"; gi add . && gi commit -qm add; gi rm -q b.txt && gi commit -qm remove
 expect 1 "a name over two lines, added and taken out again"
 printf '  acmecorp \r\n' >"$tmp/names"; holds 1 'acmecorp\n'
