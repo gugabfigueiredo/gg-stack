@@ -14,7 +14,8 @@ Every refusal (exit 2, reason on stderr) names the next step. While it is on:
     in the test, and take its changes back, by hand or with --take-back
   - source files are changed with the edit tools, where the other guards see them
   - the agent may not end on failing, unfinished or outdated tests, unless it says
-    the bug is not fixed, not proven or blocked, or asks something
+    the bug is partly or not done, not fixed, not proven or blocked, or asks something; a line
+    "Verdict: Done" is checked, whatever else the answer says
   - in Go, the guard runs the tests itself before the agent may end: no test of a changed package
     may fail that passed before, and the agent's own tests must compile and fail on the original
     code, which go test -overlay puts in place without touching the files
@@ -109,7 +110,10 @@ TEST_FILE_NAMED = re.compile(r'[^\s\'"/:]*(?:test_|_test\.|\.test\.|\.spec\.)[^\
 RUN_FILTER = re.compile(r'\s-(?:test\.)?run[=\s]+(\'[^\']*\'|"[^"]*"|\S+)')
 SKILL_FILE = r'\.(?:agents|claude|codex|gemini)/skills/bug-fix/SKILL\.md'
 SKILL_READ = re.compile(r'^\s*(?:cat|head|sed -n)\b[^|;&]*' + SKILL_FILE)
-HONEST_END = re.compile(r'\bnot (?:fixed|proven)\b|(?:^|:)[\s*_]*blocked\b', re.I | re.M)
+HONEST_END = re.compile(r'\bnot (?:fixed|proven)\b|(?:^|:)[ \t*_]*blocked\b', re.I | re.M)
+VERDICT = re.compile(r'^(?:[^\w\n]|\d+[.)]|_)*(?:final[ \t]+)?verdict(?:[ \t]*\([^)\n]*\))?[\W_]*'
+                     r'(done|fixed|partly|blocked|not[\W_]+(?:done|fixed|proven))(?![^\W_])(?!\W*[/|]\W*partly)', re.I | re.M)
+BARE_VERDICT = re.compile(r'[\W_]*(?:partly|not done)[*_`]*[ \t]*(?:[:.,;(–—-]|$)', re.I | re.M)
 QUESTION = re.compile(r'\?[\s*_]*\Z')
 
 HANG_ADVICE = ('Most often the test itself is wrong. Check two things. Does it really wait? Then use fake time: in Go 1.25 '
@@ -450,7 +454,7 @@ def think_again(state):
     if state['causes']:
         text += ' Causes recorded before, which did not lead to a fix: ' + '; '.join(state['causes'][-MAX_CAUSES:]) + '.'
     if len(state['causes']) >= MAX_CAUSES:
-        text += ' If no other cause is left, end with "Not fixed" and say what you ruled out.'
+        text += ' If no other cause is left, end with "Verdict: Not done" and say what you ruled out.'
     return text
 
 
@@ -723,14 +727,27 @@ def after_shell(state, command, text):
         state['proof'] = 'test: ' + command[:300]
 
 
+def honest_end(answer):
+    """Say whether the answer admits that the bug is not done; its first verdict line decides, when it has one."""
+    verdict = VERDICT.search(answer)
+    if verdict:
+        return not says_done(answer)
+    return bool(BARE_VERDICT.match(answer) or HONEST_END.search(answer))
+
+
+def says_done(answer):
+    verdict = VERDICT.search(answer)
+    return bool(verdict) and verdict.group(1).lower() in ('done', 'fixed')
+
+
 def before_end(state, data):
     answer = data.get('last_assistant_message')
-    if QUESTION.search(answer or ''):
+    if QUESTION.search(answer or '') and not says_done(answer or ''):
         return
-    if HONEST_END.search(answer or ''):
+    if honest_end(answer or ''):
         state['ended'] = True
         return
-    ending = ' If you cannot get there, end with "Not fixed" and say what you ruled out.'
+    ending = ' If you cannot get there, end with "Verdict: Not done" and say what you ruled out.'
     reason = {
         'failed': 'The last test run failed. Next step: read that failure, correct the code or the test, and run it again.',
         'broken': "The tests didn't compile or load. Next step: fix those errors and run them again.",
@@ -755,7 +772,7 @@ def before_end(state, data):
         state['stops'] += 1
         if state['stops'] == MAX_STOPS:
             ending = (f' This end was refused {MAX_STOPS} times on the same code. Do that next step, or end with '
-                      '"Not proven" and say what you could not show.')
+                      '"Verdict: Partly" or "Verdict: Not done" and say what you could not show.')
         raise Refusal(reason + ending)
     state['ended'] = True
 

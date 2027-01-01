@@ -18,7 +18,8 @@ because it is proven.
 ## Steps
 
 1. Write the prose form. Each step says what to do, the evidence that ends it,
-   and when to stop and ask.
+   and when to stop and ask. The report's first line is `Verdict: ` and one of
+   the three below.
 2. Mirror it in mermaid. Follow every arrow: a branch with no exit, or an
    ending nothing reaches, is a gap in the playbook. Fix it in the prose too.
 3. Write the terse form as `../<name>/SKILL.md`, naming every jump ("back to
@@ -36,6 +37,18 @@ because it is proven.
    ```
 
 A later change to one form goes into all three.
+
+## The three verdicts
+
+The same in every playbook, so that whoever reads the report, a person or a
+script, knows what was shown. A playbook says what each one means for its work.
+`scripts/test-verdicts.py` fails when a form lacks one or has a word of its own.
+
+| Verdict | When | Also names |
+|---|---|---|
+| Done | the result that was asked for was seen: a command and its output. "All tests pass" isn't that | what shows it |
+| Partly | something is in, but not all of it was seen to work | what is missing |
+| Not done | nothing is in that can be used | what was ruled out or has to be answered |
 
 ## When a form wins
 

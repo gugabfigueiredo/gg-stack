@@ -28,6 +28,7 @@ Failed fixes: <what they took for granted> → <different cause>: <output that s
 Same check:  <the Reproduce command again> → <output, pasted>
 Also ran:    <the wider tests and their verdict>
 Not checked: <what is still assumed>
+Verdict:     <Done | Partly | Not done>, <what shows it>
 ```
 
 Mark a claim you didn't observe as `guess`. A guess never closes a step.
@@ -64,7 +65,7 @@ that proves the code ran.
 
 **Stop and ask** when it won't reproduce and the records don't show it either.
 Say what you tried and name the one thing you need. Without an answer, report
-**Not fixed**.
+**Not done**.
 
 ## 2. Find the cause
 
@@ -90,7 +91,7 @@ usually the symptom's address, not the cause.
 
 **Stop and ask** after three hypotheses in a row are ruled out with none left.
 Show the record instead of trying variations. Without an answer, report
-**Not fixed**.
+**Not done**, or **Partly** when the fix for one of two causes stays in.
 
 ## 3. Write the failing test
 
@@ -115,7 +116,7 @@ write it. Record why; the step 1 command is then the check.
   only when it is the same cause.
 
 **Stop and ask** when the fix changes a public contract, stored data or
-behaviour somebody may rely on.
+behaviour somebody may rely on. Without an answer, report **Not done**.
 
 ## 5. Run the same check again
 
@@ -129,7 +130,7 @@ symptom comes and goes, run it often enough that the old rate would have shown
 it several times.
 
 If the symptom was never reproduced, there is nothing to run again: do the
-rest, and the verdict is **Not proven**.
+rest, and the verdict is **Partly**.
 
 If the symptom is still there, the cause was wrong or not the only one. Take
 the fix back unless the evidence says it is one of two causes, and return to
@@ -147,12 +148,14 @@ both took for granted is probably wrong: the cause, or what the test does.
 
 ## 6. Report
 
-Lead with what was broken and whether it is fixed. Then the cause, the fix,
-the failing and passing output, and what wasn't checked.
+The first line is `Verdict: ` and one of these three. Then what was broken, the
+cause, the fix, the failing and passing output, and what wasn't checked.
 
-- **Fixed**: the same check failed before and passes now.
-- **Not proven**: the fix is in, but the symptom was never reproduced.
-- **Not fixed**: say what was ruled out.
+- **Done**: the same check failed before and passes now. "All tests pass"
+  isn't that.
+- **Partly**: the fix is in, but nothing shows that the symptom is gone. Name
+  what is missing.
+- **Not done**: no fix is in. Name what was ruled out, or the open question.
 
 Commit or open a PR only when asked, through the `pr` skill. The `Symptom` is
 its Case, the before and after output its artefact. For a production bug, its

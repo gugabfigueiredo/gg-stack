@@ -78,16 +78,21 @@ flowchart TD
   V9 -->|yes| V10[code back as before the first fix] --> V11[print values on the way to the failure, in test or code, run]
   V11 --> E6[(record: what both took for granted, cause or what the test does + a different cause + output showing it)] --> F0
   V5 --> E5[(record: outputs + not checked)]
-  E5 --> P1
+  E5 --> P2
 
   subgraph S6[6 REPORT]
-    P1[broken? fixed? cause, fix, before/after output, not checked] --> P2{verdict}
-    P2 -->|failed before, passes now| P3([Fixed])
-    P2 -->|never reproduced| P4([Not proven])
-    P5([Not fixed + ruled out])
+    P2{first line: Verdict}
+    P2 -->|same check failed before, passes now,<br/>not just 'all tests pass'| P3([Done])
+    P2 -->|fix in, symptom not shown to be gone| P4([Partly + what is missing])
+    P5([Not done + what was ruled out, or the open question])
+    P1[what was broken, cause, fix, before/after output, not checked]
   end
-  ASK1 & ASK2 -.->|no answer| P5
-  P3 & P4 & P5 --> P6[propose a check that catches this mistake]
+  ASK1 -->|answered| R1
+  ASK2 -->|answered| C4
+  ASK3 -->|answered| F1
+  ASK1 & ASK2 & ASK3 -.->|no answer| P5
+  ASK2 -.->|no answer, fix for one of two causes stays in| P4
+  P3 & P4 & P5 --> P1 --> P6[propose a check that catches this mistake]
   P6 -.->|only when asked| P7[pr skill: Symptom = Case, before/after = artefact, production Target = query + quiet time]
 ```
 
@@ -131,5 +136,6 @@ classDiagram
     Same check: command, output
     Also ran: tests, verdict
     Not checked: assumptions
+    Verdict: Done / Partly / Not done, what shows it
   }
 ```

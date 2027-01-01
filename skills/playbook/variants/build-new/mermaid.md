@@ -13,7 +13,7 @@ flowchart LR
   W -->|delivers| K{check}
   K -->|passes| N[write record, next step]
   K -->|fails, under 3 tries: say which check failed| W
-  K -->|fails 3 times| X([stop the chain, record where])
+  K -->|fails 3 times| X([stop the chain, record where, go to step 6])
   W -->|same action 3 times, same result| X2[end the task] --> K
   W -->|memory had to be shortened| X3[task too big: cut it smaller] --> L
 ```
@@ -99,19 +99,20 @@ flowchart TD
   B5 -->|design| D1
   B5 -->|answer| Q1
   B6 --> E5[(record: passing test per outcome;<br/>can't be tested: Not checked + why)]
-  E5 --> P1
+  E5 --> P2
 
   subgraph S6[6 REPORT]
-    P1[does what was wanted? design, answers + sources, open, not checked] --> P2{verdict}
+    P2{first line: Verdict}
     P2 -->|each Done when number shown by a test or run,<br/>not just 'all tests pass'| P3([Done])
-    P2 -->|built except what waits for an answer| P4([Partly + the question])
-    P5([Not built])
+    P2 -->|something built, not every number shown| P4([Partly + what is missing, open question first])
+    P5([Not done + the open question or the failed check])
+    P1[design, answers + sources, open, not checked]
   end
   ASK1 -->|answered| U2
   ASK1 & ASK2 & ASK3 -.->|no answer| N1{something safe doesn't depend on it?}
   N1 -->|yes, build only that| D1
   N1 -->|no| P5
-  P3 & P4 & P5 --> P6[uncovered problem solved: stays in this repo,<br/>propose as trial pattern once it has worked]
+  P3 & P4 & P5 --> P1 --> P6[uncovered problem solved: stays in this repo,<br/>propose as trial pattern once it has worked]
   P6 -.->|only when asked| P7[pr skill]
 ```
 
@@ -141,5 +142,6 @@ classDiagram
     Outcomes: outcome, what the program does, test, verdict
     Also ran: tests, verdict
     Not checked: assumptions
+    Verdict: Done / Partly / Not done, what shows it
   }
 ```

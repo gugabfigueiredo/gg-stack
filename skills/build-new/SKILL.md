@@ -21,7 +21,7 @@ Each step: own task, worker with clean context. Who leads hands out, checks, wri
 | 5 | one part, its outcomes, pattern's code, exact paths | code + tests of that part | compiles, tests pass, one per outcome |
 | 6 | record | report | verdict follows from record |
 
-- Check fails: again with the reason, clean context, 3 times at most. Then stop the chain, record where.
+- Check fails: again with the reason, clean context, 3 times at most. Then stop the chain, record where, go to step 6.
 - Hand over the record, never the conversation. Worker's memory had to be shortened: task too big, cut it smaller.
 - Say which check failed, never "it isn't right yet".
 - Same action 3 times, same result: end the task.
@@ -70,13 +70,13 @@ Each step: own task, worker with clean context. Who leads hands out, checks, wri
 - Record: passing test per outcome. Can't be tested: Not checked + why.
 
 ## 6 Report
-1. Does it do what was wanted? design, answers + sources, open, not checked.
-2. Verdict: Done (each Done when number has a test or run showing it; "all tests pass" isn't that); Partly (built except what waits for an answer, name it); Not built (nothing safe without an answer).
+1. First line, `Verdict: ` + one of: Done (each Done when number has a test or run showing it; "all tests pass" isn't that); Partly (something built, not every number shown: name what is missing, the open question first); Not done (nothing usable built: name the open question or the failed check).
+2. Design, answers + sources, open, not checked.
 3. Uncovered problem solved: stays in this repo, propose as trial pattern once it has worked.
 4. Only when asked: pr skill.
 
 ## No answer to a STOP
-Build only what doesn't depend on it. Verdict Partly or Not built. Don't answer it yourself.
+Build only what doesn't depend on it. Verdict Partly or Not done. Don't answer it yourself.
 
 ## Never
 - write solution code before step 5
@@ -97,4 +97,5 @@ Design: parts, pattern each follows
 Outcomes: outcome, what the program does, test, verdict
 Also ran: tests, verdict
 Not checked: assumptions
+Verdict: Done / Partly / Not done, what shows it
 ```

@@ -14,7 +14,7 @@ Open the record first: scratch file, outside repo. The report and the next sessi
 2. Not seen, try in order: reporter's exact input, version, config; tighten (load, less time, twice at once, empty value); temp log at suspect point, rerun.
 3. Still not seen: production records (list below).
 - Record: command or query + output, N of M runs if flaky.
-- STOP, ASK if records don't show it: what was tried + one thing needed. No answer: Not fixed.
+- STOP, ASK if records don't show it: what was tried + one thing needed. No answer: Not done.
 
 ## 2 Find cause
 1. Trace symptom back to first bad value, read that code.
@@ -24,7 +24,7 @@ Open the record first: scratch file, outside repo. The report and the next sessi
 5. Ruled out: revert its changes, next hypothesis; none left, back to 3.
 6. Confirmed only if: explains whole symptom + intermittence; toggles symptom on/off; next why leaves this code or hits a decision. Else back to 3.
 - Record: file:line + mechanism.
-- STOP, ASK after 3 in a row ruled out, none left: show record. No answer: Not fixed.
+- STOP, ASK after 3 in a row ruled out, none left: show record. No answer: Not done; fix for one of two causes stays in: Partly.
 
 ## 3 Failing test
 1. Needs new infra or mostly tests mocks: skip, record why, step 1 command is the check.
@@ -33,22 +33,22 @@ Open the record first: scratch file, outside repo. The report and the next sessi
 - Record: name + failing output.
 
 ## 4 Fix
-1. STOP, ASK if it changes public contract, stored data, relied-on behaviour, or an existing test asserts the bug.
+1. STOP, ASK if it changes public contract, stored data, relied-on behaviour, or an existing test asserts the bug. No answer: Not done.
 2. Least change, where bad state is made.
 3. Search same mistake elsewhere. Same cause: fix here. Else report only.
 - Record: files, one clause each.
 
 ## 5 Same check again
 1. Step 1 command, unchanged. Flaky: enough runs for old rate to show several.
-2. Never reproduced: nothing to rerun, do 4 and 5, verdict Not proven. Symptom not gone or unclear: revert fix, unless evidence of two causes; back to step 2.
+2. Never reproduced: nothing to rerun, do 4 and 5, verdict Partly. Symptom not gone or unclear: revert fix, unless evidence of two causes; back to step 2.
 3. Second fix in a row failed: no third yet. Put code back as before the first; print values on the way to the failure, in test or code, run; record what both fixes took for granted (cause, or what the test does) + a different cause + output showing it. Then step 4.
 4. Step 3 test + full module tests. Fail: back to step 4.
 5. git diff line by line: temp logs, experiments out.
 - Record: outputs + not checked.
 
 ## 6 Report
-1. Broken? fixed? cause, fix, before/after output, not checked.
-2. Verdict: Fixed (failed before, passes now); Not proven (never reproduced); Not fixed + ruled out.
+1. First line, `Verdict: ` + one of: Done (same check failed before, passes now; "all tests pass" isn't that); Partly (fix in, symptom not shown to be gone: name what is missing); Not done (no fix in: name what was ruled out, or the open question).
+2. What was broken, cause, fix, before/after output, not checked.
 3. Propose a check that catches this mistake.
 4. Only when asked: pr skill. Symptom = Case, before/after = artefact, production Target = query + quiet time.
 
@@ -81,4 +81,5 @@ Failed fixes: what they took for granted, different cause, output showing it
 Same check: command, output
 Also ran: tests, verdict
 Not checked: assumptions
+Verdict: Done / Partly / Not done, what shows it
 ```

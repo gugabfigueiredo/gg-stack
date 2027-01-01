@@ -26,6 +26,7 @@ Design:      <parts, and the pattern each follows>
 Outcomes:    <outcome> → <what the program does> → <test, verdict>
 Also ran:    <the wider tests and their verdict>
 Not checked: <what is still assumed>
+Verdict:     <Done | Partly | Not done>, <what shows it>
 ```
 
 Mark a claim you didn't check as `guess`. A guess never closes a step.
@@ -47,7 +48,7 @@ record. A large model can lead; for a small one a script does.
 
 - **Order matters.** A step that fails its check is tried again, three times at
   most, each time with the reason and a clean context. Then the chain stops and
-  the record says where.
+  the record says where, and step 6 reports it.
 - **Hand over the record, never the conversation.** A worker that has to have
   its memory shortened was given too much: cut its task smaller.
 - **Say which check failed.** "It isn't right yet" sends a worker in circles.
@@ -136,17 +137,19 @@ outcome that can't be tested goes under `Not checked`, with why.
 
 ## 6. Report
 
-Lead with whether it does what was wanted. Then the design in a few sentences,
-the answers it rests on with their sources, what is open and what wasn't
-checked.
+The first line is `Verdict: ` and one of these three. Then the design in a few
+sentences, the answers it rests on with their sources, what is open and what
+wasn't checked.
 
 - **Done**: every number of `Done when` has a test or a run that shows it.
   "All tests pass" isn't that.
-- **Partly**: built, except what waits for an answer. Name the question.
-- **Not built**: nothing safe could be built without an answer.
+- **Partly**: something is built, but not every number is shown. Name what is
+  missing, the open question first.
+- **Not done**: nothing usable is built. Name the open question or the check
+  that kept failing.
 
 When nobody answers a stop, build only what doesn't depend on the answer, and
-report **Partly** or **Not built**. Don't answer it yourself.
+report **Partly** or **Not done**. Don't answer it yourself.
 
 A solution to an uncovered problem stays in this repo. Propose it as a trial
 pattern once it has worked.
