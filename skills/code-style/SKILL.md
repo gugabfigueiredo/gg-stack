@@ -88,8 +88,8 @@ around one.
 | `~/.agents/hooks/fresh-guard.py` | first tool call into a repo each session | A checkout on its default branch must not be behind origin: `git pull --ff-only` first; if it cannot fast-forward, report to the human |
 | `~/.agents/hooks/bug-fix-guard.py` | once the `bug-fix` skill is loaded or the user's message asks for a fix, where it is wired (Goose) | Code changes only after your own test failed; no ending on failing, hung or untested code, nor in Go with tests the change broke, or own tests that don't fail on the original code |
 | `~/.agents/hooks/session-digest.sh` | session start | Repo, branch, ahead/behind, dirty count — don't re-run those git calls |
-| `pr` skill → `pr-preflight.sh` | before any push | Feature branch, clean tree, commits ahead, `gh` authenticated, `$PR_TEST_CMD` green |
-| `pr` skill → `pr-verify-body.sh`, `cats` → `cats-check.sh` | before a PR body is saved | The body follows CATS and matches the diff |
+| `pr` skill → `pr-preflight.sh` | before any push | Feature branch, clean tree, commits ahead, `gh` authenticated, the tests green (`$PR_TEST_CMD`, or the root Go module and every one the branch touches) |
+| `pr` skill → `pr-verify-body.sh`, `cats` → `cats-check.sh` | when a PR body is saved | Notes where the body and the diff differ; it stops nothing |
 | `go-test` skill → `go-test.sh` | every Go test run | Build first, compact verdict |
 | Repo linters and CI (`.golangci.y*ml`, `just lint`, `.github/workflows`) | per repo | Whatever the repo set; it outranks this guide |
 

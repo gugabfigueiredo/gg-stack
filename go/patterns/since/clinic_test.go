@@ -30,21 +30,21 @@ func TestClinic_ImportResults(t *testing.T) {
 		expectedError  string
 	}{
 		{
-			name:           "first run",
+			name:           "first run - should read everything",
 			appears:        []Result{{"b", "7", day(3)}, {"a", "5", day(2)}},
 			now:            day(4),
 			expectedMark:   day(3),
 			expectedValues: map[string]string{"a": "5", "b": "7"},
 		},
 		{
-			name:           "one shows up a day after its change",
+			name:           "one shows up a day after its change - should still be read",
 			appears:        []Result{{"late", "1", day(2)}},
 			now:            day(4),
 			expectedMark:   day(3),
 			expectedValues: map[string]string{"a": "5", "b": "7", "late": "1"},
 		},
 		{
-			name:           "one is corrected, and the reading breaks off after the newest",
+			name:           "one is corrected, and the reading breaks off after the newest - should keep the old mark",
 			appears:        []Result{{"c", "9", day(8)}, {"a", "6", day(7)}},
 			breaksAfter:    1,
 			now:            day(9),
@@ -53,7 +53,7 @@ func TestClinic_ImportResults(t *testing.T) {
 			expectedError:  "read since 2026-05-01 00:00:00 +0000 UTC: connection reset",
 		},
 		{
-			name:           "next run gets all of it",
+			name:           "next run - should get all of it",
 			now:            day(9),
 			expectedMark:   day(8),
 			expectedValues: map[string]string{"a": "6", "b": "7", "c": "9", "late": "1"},

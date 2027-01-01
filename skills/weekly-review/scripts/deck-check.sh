@@ -6,7 +6,7 @@ usage() {
 deck-check.sh — the deck's pre-publish checks, and a screenshot of every state.
 
 Usage:
-  deck-check.sh <deck.html> [--redact <terms-file>] [--shots <dir>] [--state '<js>']...
+  deck-check.sh <deck.html> [--shots <dir>] [--state '<js>']...
 
 Source checks (each failure printed; exit 1 if any):
   - a flex or grid `.slide` has `.slide[hidden]{display:none}` (else headless
@@ -15,10 +15,7 @@ Source checks (each failure printed; exit 1 if any):
   - a deck with `data-ba` controls exposes `window.setBA`
   - six to eight slides
   - every slide cites the report (WEEKLY_REVIEW_CITE, default `report`, any case)
-  - --redact: no line of <terms-file> (one customer name, slug or id per line)
-    appears in the deck; a hit prints the term's line in the file and the deck
-    lines it is on, never the term itself
-
+It can't tell a name from a word. Names are found by reading: deck-text.py.
 --shots renders each slide headless at 1440x900, plus the after state of every
 `.demo` slide and each --state (e.g. 'go(3);window.setBA(3,true);'), by
 swapping the script's closing `go(1);` call. It prints the PNG paths: open
@@ -28,10 +25,9 @@ or in /Applications.
 EOF
 }
 
-deck="" redact="" shots="" states=()
+deck="" shots="" states=()
 while [[ "$#" -gt 0 ]]; do
     case "$1" in
-        --redact) redact="$2"; shift 2 ;;
         --shots) shots="$2"; shift 2 ;;
         --state) states+=("$2"); shift 2 ;;
         -h|--help) usage; exit 0 ;;
@@ -62,17 +58,7 @@ while IFS= read -r s; do
     i=$((i + 1))
     printf '%s' "$s" | grep -qi -- "$cite" || bad "slide $i cites no report section (no \"$cite\")"
 done <<<"$slide_per_line"
-demos=$(printf '%s\n' "$slide_per_line" | grep -n -E 'class="slide[^"]*[[:<:]]demo[[:>:]]|class="slide demo' | cut -d: -f1 || true)
-
-if [[ -n "$redact" ]]; then
-    k=0
-    while IFS= read -r term; do
-        k=$((k + 1))
-        [[ -n "$term" ]] || continue
-        lines=$(grep -niF -- "$term" "$deck" | cut -d: -f1 | paste -sd, - || true)
-        [[ -z "$lines" ]] || bad "redact term on line $k of $redact appears on deck line(s) $lines"
-    done <"$redact"
-fi
+demos=$(printf '%s\n' "$slide_per_line" | grep -n -E 'class="slide ([^"]* )?demo[ "]' | cut -d: -f1 || true)
 
 if [[ -n "$shots" ]]; then
     chrome="${WEEKLY_REVIEW_CHROME:-}"
@@ -98,5 +84,5 @@ if [[ -n "$shots" ]]; then
     done
 fi
 
-(( fail == 0 )) && echo "deck-check: ok ($n slides)"
+(( fail == 0 )) && echo "deck-check: ok ($n slides); it doesn't look for names, see Names in SKILL.md"
 exit "$fail"

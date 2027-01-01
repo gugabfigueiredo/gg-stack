@@ -13,11 +13,12 @@ Fails when a package in any module imports a gg-stack package its role does not 
   adapter   one IO frontier                 concepts, contracts, services
   library   one outside API                 patterns
   pattern   a problem solved for anyone     nothing
+  tool      checks code, isn't an example     nothing
   assembly  what is built on patterns       libraries, patterns, other assemblies
 
 Contracts are the packages under a module's pkg/; the other roles are listed
-below. A package in no list is an adapter, except the binaries under cmd/, which
-wire everything. Any package may import what is nested under it.
+below. A package in no list fails, except the binaries under cmd/, which wire
+everything. Any package may import what is nested under it.
 EOF2
   exit 2
 }
@@ -27,10 +28,12 @@ EOF2
 concepts="api/internal/bookmark"
 services="worker/internal/titles"
 libraries="library/titlefetch httpclient/remoteapi"
-patterns="patterns/progress patterns/lastknown patterns/memorybudget patterns/setup httpclient/sessionresolver httpclient/sharedpacer patterns/pages httpclient/apierror
+patterns="patterns/progress patterns/lastknown patterns/memorybudget patterns/setup httpclient/sessionresolver httpclient/sharedpacer patterns/pages patterns/decide patterns/once patterns/owed patterns/since httpclient/apierror
   httpclient/retrypolicy httpclient/remotejob httpclient/timewindow httpclient/splitting patterns/bulk
   temporal/fanout temporal/stopping temporal/cleanup temporal/outcome temporal/resume temporal/turns temporal/reconcile
   worker/internal/delivery"
+adapters="api/internal/httpapi api/internal/sqlstore"
+tools="gocheck"
 assemblies="httpclient/internal/remoteclients temporal/longrun temporal/internal/copying"
 
 cd "$(dirname "$0")/.."
@@ -60,8 +63,14 @@ while read -r path imports; do
     role=pattern permit=""
   elif has "$assemblies" "$pkg"; then
     role=assembly permit="$libraries $patterns $assemblies"
-  else
+  elif has "$adapters" "$pkg"; then
     role=adapter permit="$concepts $services"
+  elif has "$tools" "$pkg"; then
+    role=tool permit=""
+  else
+    echo "check-imports: $pkg has no role; add it to the list of its role in scripts/check-imports.sh" >&2
+    bad=1
+    continue
   fi
 
   for imp in $imports; do

@@ -1,2 +1,2 @@
 #!/usr/bin/env bash
-exec "$(git rev-parse --show-toplevel)/go/scripts/check-names.sh"
+exec "$(git rev-parse --show-toplevel)/go/scripts/check-names.sh" --push

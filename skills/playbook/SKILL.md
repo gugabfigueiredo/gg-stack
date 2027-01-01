@@ -42,7 +42,7 @@ A later change to one form goes into all three.
 
 The same in every playbook, so that whoever reads the report, a person or a
 script, knows what was shown. A playbook says what each one means for its work.
-`scripts/test-verdicts.py` fails when a form lacks one or has a word of its own.
+`scripts/check-verdicts.py` fails when a form lacks one or has a word of its own.
 
 | Verdict | When | Also names |
 |---|---|---|

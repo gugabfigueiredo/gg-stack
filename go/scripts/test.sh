@@ -22,9 +22,12 @@ while read -r mod; do
 done < <(find . -name go.mod | sort)
 
 scripts/check-imports.sh
+scripts/test-check-imports.sh
 scripts/check-guide.sh
 scripts/test-check-guide.sh
 scripts/test-find-pattern.sh
-scripts/check-never.sh
+go run -C gocheck . -C "$PWD" .
+echo "gocheck: ok"
 scripts/check-names.sh
+scripts/test-check-names.sh
 scripts/smoke.sh

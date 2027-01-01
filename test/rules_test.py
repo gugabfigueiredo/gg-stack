@@ -18,7 +18,7 @@ TEST_FILE = re.compile(r'(^|/)(test-[^/]+|[^/]+_test\.(py|go))$')
 SCRIPT = re.compile(r'(check|guard|verify|preflight)')
 NOT_A_RULE = {'check-overlap.sh': 'compares a proposed skill with those that exist'}
 MENTION = {'go/gocheck/check_test.go': r'Rule: +"%s"'}
-OTHER_NAMES = {'test-verdicts.py', 'plan-gate.sh', 'plan.sh'}
+OTHER_NAMES = {'plan-gate.sh', 'plan.sh'}
 
 
 def read(*path):

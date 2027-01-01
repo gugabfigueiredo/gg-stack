@@ -72,7 +72,7 @@ Proven when:            <the test or measurement that proves it outperforms the 
 
 gg-stack keeps the problem and its solution, never where they came from.
 
-**Nobody can tell from gg-stack whose code taught it something.** [check-names.sh](scripts/check-names.sh) looks for private names in files, paths and commit messages. A script can't see the rest, so before anything comes in, ask:
+**Nobody can tell from gg-stack whose code taught it something.** [check-names.sh](scripts/check-names.sh) looks for private names in files, paths, commits and tags. A script can't see the rest, so before anything comes in, ask:
 
 - Would the problem make sense to somebody in another trade? State it with "a program", "a source", "an item"; if it only makes sense with the business explained, it is a business rule and stays where it is.
 - Is the example made up? Write its code new, for an imaginary system. Renaming what was copied isn't enough.
@@ -660,7 +660,7 @@ var migrations embed.FS
 
 ## Never
 
-[check-never.sh](scripts/check-never.sh) fails on each of these outside tests:
+[gocheck](gocheck/check.go) reports each of these outside tests:
 
 - `panic`: return an error.
 - `init()`: nobody sees it run. Do the work in a constructor or in `main`.

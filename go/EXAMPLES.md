@@ -49,12 +49,11 @@ temporal/turns/                    one activity after another, waiting on the wo
 temporal/reconcile/                creates and updates what is declared, and reports what nobody declares
 temporal/longrun/                  many tasks in turns, until a new run has to take over
 temporal/internal/copying/         a workflow that uses them, with recorded histories
-scripts/test.sh                    vets and tests every module, then runs the checks below
+scripts/test.sh                    vets and tests every module, then runs gocheck and the checks below
 scripts/check-imports.sh           fails if a package imports what its role does not allow
 scripts/check-guide.sh             fails if a snippet in the guide drifts from the code it quotes, or a pattern is missing under Problems
 scripts/find-pattern.sh            finds the pattern for a problem, by its tags
 scripts/test-find-pattern.sh       checks that every pattern is found
-scripts/check-never.sh             fails on a panic, an init() or a package-level logger or clock
 scripts/smoke.sh                   runs all the programs together
 ```
 

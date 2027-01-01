@@ -19,8 +19,9 @@ Usage:
 (origin/HEAD, else main). Pass the same value the branch was cut from when
 chaining a PR onto one that hasn't landed.
 
-Tests: $PR_TEST_CMD when set; otherwise `go test ./...` when the repo has a
-go.mod, and no test gate when it has none.
+Tests: $PR_TEST_CMD when set; otherwise `go test ./...` in the Go module at the
+root and in each one the branch touches. With neither, READY says NOT TESTED.
+"Clean" counts new files too: one that was never added is missing from the PR.
 
 On any failed gate: one-line reason, exit non-zero, nothing pushed. Test
 output is filtered to failures only — a green run prints a summary, not a log.
@@ -57,9 +58,10 @@ BRANCH=$(g rev-parse --abbrev-ref HEAD)
 [[ "$BRANCH" != "$BASE" && "$BRANCH" != "$DEFAULT_BASE" && "$BRANCH" != "main" && "$BRANCH" != "master" && "$BRANCH" != "HEAD" ]] || {
     echo "pr: on '$BRANCH' — create a feature branch first (the branch skill)" >&2; exit 1; }
 
-if ! g diff --quiet HEAD -- 2>/dev/null; then
-    echo "pr: uncommitted changes — commit or stash before opening a PR:" >&2
-    g status --short --untracked-files=no >&2
+LEFT=$(g status --short --untracked-files=normal)
+if [[ -n "$LEFT" ]]; then
+    echo "pr: not everything is committed — commit it, stash it, or ignore what isn't meant for the PR:" >&2
+    echo "$LEFT" >&2
     exit 1
 fi
 
@@ -70,27 +72,60 @@ AHEAD=$(g rev-list --count "origin/$BASE..HEAD")
 
 gh auth status >/dev/null 2>&1 || { echo "pr: gh is not authenticated (run: gh auth login)" >&2; exit 1; }
 
+# WHY: a repo can hold several Go modules, and `go test ./...` stops at the edge of each. https://go.dev/ref/mod#go-mod-file
+go_modules() {
+    local file dir
+    {
+        [[ ! -f "$TOP/go.mod" ]] || echo .
+        g -c core.quotePath=false diff --name-only "origin/$BASE...HEAD" | while IFS= read -r file; do
+            dir="/$(dirname "$file")/"
+            dir="${dir%%/testdata/*}"; dir="${dir%%/vendor/*}"; dir="${dir#/}"; dir="${dir%/}"
+            [[ -n "$dir" && "$dir" != ./ ]] || dir=.
+            while [[ "$dir" != . && ! -f "$TOP/$dir/go.mod" ]]; do dir=$(dirname "$dir"); done
+            [[ ! -f "$TOP/$dir/go.mod" ]] || echo "$dir"
+        done
+    } | sort -u
+}
+
+run_tests() {
+    local dir
+    if [[ -n "$TEST_CMD" ]]; then (cd "$REPO" && bash -c "$TEST_CMD"); return; fi
+    while IFS= read -r dir; do
+        (
+            cd "$TOP/$dir"
+            # WHY: a go.work above that leaves a module out makes go refuse it. https://go.dev/ref/mod#workspaces
+            if ! pkgs=$(go list ./... 2>/dev/null); then
+                if pkgs=$(GOWORK=off go list ./... 2>/dev/null); then export GOWORK=off; else pkgs=unknown; fi
+            fi
+            [[ -z "$pkgs" ]] || go test ./...
+        ) || return 1
+    done <<<"$MODULES"
+}
+
+TOP=$(g rev-parse --show-toplevel)
 TEST_CMD="${PR_TEST_CMD:-}"
-NO_TEST_GATE=0
+MODULES=""
+TESTS_NAME="$TEST_CMD"
 if [[ "$RUN_TESTS" == "1" && -z "$TEST_CMD" ]]; then
-    if [[ -f "$REPO/go.mod" ]]; then TEST_CMD="go test ./..."
-    else RUN_TESTS=0; NO_TEST_GATE=1; fi
+    MODULES=$(go_modules)
+    TESTS_NAME="go test ./... in $(paste -sd, - <<<"$MODULES")"
 fi
 
-if [[ "$RUN_TESTS" == "1" ]]; then
+if [[ "$RUN_TESTS" == "1" && -n "$TEST_CMD$MODULES" ]]; then
     TESTLOG=$(mktemp)
     trap 'rm -f "$TESTLOG"' EXIT
-    if ! (cd "$REPO" && bash -c "$TEST_CMD" >"$TESTLOG" 2>&1); then
-        echo "pr: tests failed ($TEST_CMD) — not opening a PR. Failures:" >&2
+    if ! run_tests >"$TESTLOG" 2>&1; then
+        echo "pr: tests failed ($TESTS_NAME) — not opening a PR. Failures:" >&2
         failures=$(grep -E '^(--- FAIL|FAIL|panic:|\s+.*_test\.go:[0-9]+)' "$TESTLOG" | head -40 || true)
         if [[ -n "$failures" ]]; then echo "$failures" >&2; else tail -40 "$TESTLOG" >&2; fi
         exit 1
     fi
     go_pkgs=$(grep -c '^ok' "$TESTLOG" || true)
-    if [[ "$go_pkgs" -gt 0 ]]; then TESTS_NOTE="$TEST_CMD passed ($go_pkgs packages)"
-    else TESTS_NOTE="$TEST_CMD passed"; fi
-elif [[ "$NO_TEST_GATE" == "1" ]]; then
-    TESTS_NOTE="no go.mod and no PR_TEST_CMD — no test gate"
+    if [[ "$go_pkgs" -gt 0 ]]; then TESTS_NOTE="$TESTS_NAME passed ($go_pkgs packages)"
+    elif [[ -n "$TEST_CMD" ]]; then TESTS_NOTE="$TESTS_NAME passed"
+    else TESTS_NOTE="NOT TESTED: no test files for $TESTS_NAME"; fi
+elif [[ "$RUN_TESTS" == "1" ]]; then
+    TESTS_NOTE="NOT TESTED: no Go module was touched and PR_TEST_CMD isn't set"
 else
     TESTS_NOTE="tests skipped (--no-test)"
 fi

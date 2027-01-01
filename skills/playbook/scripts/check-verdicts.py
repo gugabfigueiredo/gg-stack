@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that every form of every playbook ends with the same three verdicts.
 
-usage: test-verdicts.py [skills folder]
+usage: check-verdicts.py [skills folder]
 
 Exit 0 = they do. 1 = a form lacks one, or has a verdict of its own; each is printed.
 """

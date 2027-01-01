@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Preflight checks, then a draft GitHub PR whose description is verified against the diff. Runs scripts/pr-preflight.sh for the gates, tests and push, and scripts/pr-verify-body.sh to prove the body matches the branch. The body follows CATS (the `cats` skill). Runs scripts/prs.sh to list the open PRs belonging to the worktrees checked out here, with their check, review and conflict state. The task's plan is the `plan` skill. Use when the user says "open a PR", "create a draft PR", asks to update an existing PR description, or asks what PRs are open / in flight / waiting on review.
+description: Preflight checks, then a draft GitHub PR whose description is compared with the diff. Runs scripts/pr-preflight.sh for the gates, tests and push, and scripts/pr-verify-body.sh to point out where the body and the branch differ. The body follows the repo's own template, or else CATS (the `cats` skill). Runs scripts/prs.sh to list the open PRs belonging to the worktrees checked out here, with their check, review and conflict state. The task's plan is the `plan` skill. Use when the user says "open a PR", "create a draft PR", asks to update an existing PR description, or asks what PRs are open / in flight / waiting on review.
 ---
 
 # pr
@@ -16,7 +16,7 @@ Read from the environment; a wrapping skill may set them.
 
 | Variable | Default | What |
 |---|---|---|
-| `PR_TEST_CMD` | `go test ./...` when the repo has a `go.mod`, else no test gate | The test gate `pr-preflight.sh` runs before pushing |
+| `PR_TEST_CMD` | `go test ./...` in the root Go module and every one the branch touches; none: it says `NOT TESTED` | The test gate `pr-preflight.sh` runs before pushing |
 | `PR_WORKSPACE_ROOT` | unset — `prs.sh` scans only the current repo | Directory whose immediate subdirectories are the repos to scan and resolve |
 | `PR_CI_CONTEXT_PREFIX` | empty | Prefix stripped from check names in the `checks` column (e.g. `ci/provider: `) |
 | `PR_CI_APPROVAL_CONTEXTS` | empty | Comma-separated check names that are manual approval gates; when they are all that is unconcluded, `checks` reads `hold:` instead of `wait:` |
@@ -89,8 +89,10 @@ scripts/pr-preflight.sh [-C <repo-dir>] [--no-test] [--dry-run] [--base <branch>
 ```
 
 Gates in order — feature branch, clean tree, ahead of the base, `gh`
-authenticated, the test gate (`$PR_TEST_CMD`) green — then pushes with an
-explicit upstream.
+authenticated, the tests green (`$PR_TEST_CMD`, or the root Go module and
+every one the branch touches) — then pushes with an explicit upstream. New files count: add them or
+ignore them. `NOT TESTED` in the last line means it found no tests to run; say
+so in the PR, or set `$PR_TEST_CMD`.
 
 - **Any gate fails → it prints one reason and exits non-zero. Stop.** Fix the
   stated cause; do not re-run the underlying git commands to investigate.
@@ -137,7 +139,11 @@ rewrite every section it invalidated, in the same breath: commit counts, claims
 the change reversed, scope that moved to another PR. A PR that depends on
 another one says so in one line near the top.
 
-### The body follows CATS
+### The body fits the project
+
+What a good description holds depends on the project: what it does, who uses it,
+and where a change shows. Write it in that project's own words. A repo with its
+own pull request template is followed. Otherwise the body follows CATS:
 
 **Case → Approach → Target → Story**, opened by a four-line TL;DR. Same
 structure as the card and the periodic review, so the history chains instead of
@@ -163,16 +169,16 @@ What is this skill's, not the spec's:
   keep the branch open longer. Judge the PR by whether its own CATS holds,
   never by whether it closes the card.
 - **Every changed file is accounted for**, per §2 above — a bullet describes it
-  or the body says why it rides along. `pr-verify-body.sh` fails the body on
-  that, on a Target that measures only the toolchain, on one naming no
-  instrument or no scope, and on one with no before/after artefact. It also
-  runs the `cats` skill's `cats-check.sh`, so the TL;DR, the section order,
-  `Origin:` and the Target dates are checked in the same call.
+  or the body says why it rides along.
+- **The Target says what will be read and where it applies**, in the terms of
+  this project: the count of failed imports for every reader, the time a build
+  takes on any laptop. "The tests pass" is a gate, not a Target. Show what it
+  looks like before and after where there is something to show.
 
-## 3. Verify, then create
+## 3. Create, and read the notes
 
-One call: the body goes in on stdin, the script checks it against the diff, and
-opens the draft PR only when every check passes. A failure writes nothing.
+One call: the body goes in on stdin, the script compares it with the diff,
+prints a `NOTE` for each difference and opens the draft PR.
 
 ````bash
 scripts/pr-verify-body.sh --create --title "<title>" [--base <parent>] <<'EOF'
@@ -216,25 +222,22 @@ Lands: ~<date> · Readable: ~<date>     (only when the reading waits after deplo
 EOF
 ````
 
-It fails on the mismatches that can be decided without reading intent: a path
-the body cites that exists nowhere in the tree, a changed file no part of the
-body accounts for, a leftover template placeholder, and a Target that names no
-instrument, no scope, shows no before/after artefact, or nothing but build and
-test invocations. It also checks the title carries the card key found in the
-branch name (`abc-123-…` → `[ABC-123]`). Paths cited but not changed are
-reported as a note, not a failure — quoting a reference implementation is fine.
+It notes what a script can see: a path the body cites that exists nowhere in the
+tree, a changed file the body never mentions, a leftover template placeholder, a
+CATS section that is missing, and a title without the card key found in the
+branch name (`abc-123-…` → `[ABC-123]`).
 
-**A failure means the body is wrong, not the script.** Fix the prose. The one
-legitimate override is a changed file that genuinely needs no narration and is
-not on the generated-file exemption list — in that case add the short "rides
-along" line rather than skipping the check.
+**Read every note and decide.** A file left out is described, or the body says
+why it rides along; a path that isn't there is corrected. Then `--apply` the new
+body. A note that doesn't fit this project is left as it is; mention it to the
+user. Nothing stops the PR over its description.
 
 Title follows the recent commit style shown by the preflight, prefixed with the
 card key in brackets when the branch carries one (`[ABC-123] <title>`). Under
 70 chars — detail belongs in the body.
 
 The script prints the PR URL; return it to the user. Without `--create` the same
-call only verifies.
+call only prints the notes.
 
 ## 4. Keep it matching after every further push
 
@@ -244,7 +247,7 @@ live PR and update it if the description no longer covers the branch:
 
 ```bash
 scripts/pr-verify-body.sh --pr <number>        # base read off the PR
-scripts/pr-verify-body.sh --apply <number> <<'EOF'   # only if verify failed: the rewritten body
+scripts/pr-verify-body.sh --apply <number> <<'EOF'   # only if a note is right: the rewritten body
 …
 EOF
 ```
@@ -300,6 +303,6 @@ worktree first — you cannot remove the directory you are standing in.
 - Don't edit a merged PR's body or comment on it. `--apply` refuses one; what
   you learn after the merge goes on the card.
 - Don't add co-author attribution to other engineers unless asked.
-- Don't open or edit a PR with an unverified body, and don't work around a
-  verify failure by deleting the bullet that triggered it — the file is still
-  changed, so the description still has to cover it.
+- Don't open or edit a PR's body without `pr-verify-body.sh`, and don't silence a
+  note by deleting the bullet that triggered it — the file is still changed, so
+  the description still has to cover it.

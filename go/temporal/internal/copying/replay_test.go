@@ -54,17 +54,17 @@ func TestRecordHistories(t *testing.T) {
 	defer func() { assert.NoError(t, server.Stop()) }()
 
 	tt := []struct {
-		name            string
+		history         string
 		wait            time.Duration
 		checkpointEvery time.Duration
 	}{
-		{name: "busy", wait: time.Second},
-		{name: "checkpoint", wait: 5 * time.Second, checkpointEvery: 2 * time.Second},
+		{history: "busy", wait: time.Second},
+		{history: "checkpoint", wait: 5 * time.Second, checkpointEvery: 2 * time.Second},
 	}
 
 	for _, tc := range tt {
-		t.Run(tc.name, func(t *testing.T) {
-			w := worker.New(server.Client(), tc.name, worker.Options{Identity: "gg-stack"})
+		t.Run(tc.history, func(t *testing.T) {
+			w := worker.New(server.Client(), tc.history, worker.Options{Identity: "gg-stack"})
 			w.RegisterWorkflow(CopyWorkflow)
 			w.RegisterActivity(NewActivities(Deps{Storage: &BusyOnceStub{wait: tc.wait}, MinWait: time.Millisecond}))
 			require.NoError(t, w.Start())
@@ -73,7 +73,7 @@ func TestRecordHistories(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			run, err := server.Client().ExecuteWorkflow(ctx,
-				client.StartWorkflowOptions{ID: WorkflowID(tc.name), TaskQueue: tc.name},
+				client.StartWorkflowOptions{ID: WorkflowID(tc.history), TaskQueue: tc.history},
 				CopyWorkflow, CopyInput{Folders: []Folder{{Name: "photos"}}, CheckpointEvery: tc.checkpointEvery})
 			require.NoError(t, err)
 			firstRun := run.GetRunID()
@@ -85,7 +85,7 @@ func TestRecordHistories(t *testing.T) {
 			require.NoError(t, os.MkdirAll("testdata", 0o755))
 			var compact bytes.Buffer
 			require.NoError(t, json.Compact(&compact, history))
-			require.NoError(t, os.WriteFile(filepath.Join("testdata", tc.name+"-"+*record+".json"), append(compact.Bytes(), '\n'), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join("testdata", tc.history+"-"+*record+".json"), append(compact.Bytes(), '\n'), 0o644))
 		})
 	}
 }

@@ -15,7 +15,8 @@ doesn't mention the check.
 ## Go code
 
 `gocheck` runs with the `go-test` skill, on the lines a branch adds. There it only warns, and it keeps quiet about a
-rule that the package already broke three times before: there the repo's own way wins.
+rule that the package already broke three times before: there the repo's own way wins. gg-stack's own code is held to
+all of them: `go/scripts/test.sh` fails on any.
 
 | Rule | Check | Effect | Proven by |
 |---|---|---|---|
@@ -56,24 +57,23 @@ Which agent runs which guard: [hooks/README.md](hooks/README.md).
 |---|---|---|---|
 | A card or PR has the CATS shape | `cats-check.sh` | fails | `skills/cats/scripts/test-cats-check.sh` |
 | A plan has a Case, an Approach, a Target and one place marked as now | `plan.sh` | fails | `skills/plan/scripts/test-plan.sh` |
-| A branch is clean and ahead when it is pushed, and tested where a test command is known | `pr-preflight.sh` | fails | none |
-| A PR says what its diff holds | `pr-verify-body.sh` | fails | none |
+| A branch is complete, ahead and tested when it is pushed; without tests to run it says so | `pr-preflight.sh` | fails | `skills/pr/scripts/test-preflight.sh` |
+| A PR says what its diff holds | `pr-verify-body.sh` | warns | `skills/pr/scripts/test-verify-body.sh` |
 | A push doesn't close a PR that builds on the branch | `pr-push-guard.sh` | fails | `skills/pr/scripts/test-push-guard.sh` |
 | A version marker names the module that was changed, and `!` says what breaks | `commit-check.sh` | warns | `skills/pr/scripts/test-commit-check.sh` |
 | A merge doesn't undo the base's work | `merge-scope-check.sh` | warns | `skills/pr/scripts/test-merge-scope-check.sh` |
 | A card in a message is a link, nobody is told "no rush", and a reply describes only what is pushed | `comms-check.sh` | fails | `skills/comms/scripts/test-check.sh` |
 | A draft counts only when it was saved | `draft-check.sh` | warns | `skills/slack/scripts/test-draft-check.sh` |
-| A deck shows its slides and cites the report; with `--redact` it names no customer | `deck-check.sh` | fails | none |
+| A deck shows its slides and cites the report | `deck-check.sh` | fails | `skills/weekly-review/scripts/test-deck-check.sh` |
 
 ## gg-stack itself
 
 | Rule | Check | Effect | Proven by |
 |---|---|---|---|
 | A page quotes the code as it is | `check-guide.sh` | fails | `go/scripts/test-check-guide.sh` |
-| A package imports only what its role allows | `check-imports.sh` | fails | none |
-| No panic, `init`, package-level logger or clock in the examples | `check-never.sh` | fails | none |
-| No private names | `check-names.sh` | fails | none |
-| Every playbook ends with the same three verdicts | `test-verdicts.py` | fails | none |
+| A package has a role, and imports only what that allows | `check-imports.sh` | fails | `go/scripts/test-check-imports.sh` |
+| No private names in files, paths, commits or tags | `check-names.sh` | fails | `go/scripts/test-check-names.sh` |
+| Every playbook ends with the same three verdicts | `check-verdicts.py` | fails | `skills/playbook/scripts/test-check-verdicts.py` |
 
 ## Only in words
 
