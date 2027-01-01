@@ -9,7 +9,7 @@ with the reason. None knows which agent it serves: `agy-adapter.py` and `goose-a
 | `comment-guard` | comments that aren't a `WHY:` | yes | when the turn ends | when the turn ends | yes |
 | `gg-stack-guard` | the first Go write before the problem was looked up | yes | yes | no | yes |
 | `worktree-guard` | writes into the main checkout of production code | yes | yes | no | yes |
-| `skill-route-guard` | starting a branch or a PR by hand | asks | yes | no | yes |
+| `skill-route-guard` | starting a branch or a PR by hand, merging a PR, a force-push | asks | yes | yes | yes |
 | `fresh-guard` | work in a checkout that is behind | yes | yes | no | yes |
 | `file-guard` | two sessions in one file, and writes from an old version | yes | no | no | no |
 | `bug-fix-guard` | fixing before a test fails, a third fix on the same idea, ending before the test passes | no | no | yes | no |
@@ -32,6 +32,7 @@ and `skill-route-guard` stopped it and the model got the reason. So did `fresh-g
 command although a hook answered "ask" or "force_ask", so its guards must refuse. That was without a
 person to ask (`agy -p`); a session in its own window wasn't tried.
 
-Every guard is meant for every agent. A "no" above is work still to do.
+Every guard is meant for every agent. A "no" above is work still to do. So is one half of a "yes":
+in Antigravity `skill-route-guard` sees shell commands, not a merge through a tool of an MCP server.
 
 Tests: `test/all.py hooks`. A guard fails open: when it breaks, work goes on. Goose is the exception.

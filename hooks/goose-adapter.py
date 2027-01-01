@@ -9,6 +9,7 @@ returns their refusals as exit 2 with the reason on stderr. The rules are in the
   comment-guard.py   when the turn ends; refusing each write made a small model rewrite
                      whole files, again and again
   bug-fix-guard.py   on every event; quiet unless a bug is being fixed
+  skill-route-guard.py before a shell command
   update-approval.py on the user's messages
 
 agents/goose registers it; `gg-stack install --agent goose` links that folder into ~/.agents/plugins.
@@ -174,7 +175,10 @@ def judge(data, payload):
         ask('update-approval.py', payload)
     reason, told = run_hook('bug-fix-guard.py', payload)
     reasons = [reason]
-    if event == 'Stop' and not reasons[0]:
+    if event == 'PreToolUse':
+        routed = run_hook('skill-route-guard.py', payload, '--deny')[1]
+        reasons.append(json.loads(routed)['hookSpecificOutput']['permissionDecisionReason'] if routed else None)
+    if event == 'Stop' and not reason:
         asked = [r for r in refusals(data)[-MAX_STOPS:] if r['event'] == 'Stop' and 'comments are left' in r['reason']]
         reasons.append(comments_left(data, payload) if len(asked) < MAX_STOPS else None)
     reasons = [r for r in reasons if r]

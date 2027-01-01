@@ -9,7 +9,8 @@ import sys
 import tempfile
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-NAMES = ('goose-adapter.py', 'bug-fix-guard.py', 'comment-guard.py', 'update-approval.py')
+NAMES = ('goose-adapter.py', 'bug-fix-guard.py', 'comment-guard.py', 'skill-route-guard.py',
+         'update-approval.py')
 
 
 def installed():
@@ -104,6 +105,11 @@ def main():
         gone = [row['event'] for row in map(json.loads, f)].count('LetGo')
     results.append(check('failing tests, then a comment - should let go in the end and record it once', (ends, str(gone)),
                          [2] * 6 + [0], '1'))
+    s = Session(True)
+    results.append(check('a merge through the shell - should be refused with the way on',
+                         s.send('PreToolUse', 'shell', {'command': 'gh pr merge 1'}), 2, 'link to the PR'))
+    results.append(check('a force-push - should be refused', s.send('PreToolUse', 'shell', {'command': 'git push -f'}), 2, 'force-push'))
+    results.append(check('a push - should pass', s.send('PreToolUse', 'shell', {'command': 'git push'}), 0))
     broken = installed()
     s = Session(True, broken)
     os.remove(os.path.join(broken, '.agents', 'hooks', 'comment-guard.py'))

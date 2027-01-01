@@ -57,7 +57,7 @@
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|mcp__.*[Mm][Ee][Rr][Gg][Ee].*",
         "hooks": [
           {
             "type": "command",
