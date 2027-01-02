@@ -44,6 +44,7 @@ refuses "pattern patterns/bulk imports patterns/pages" patterns/bulk patterns/pa
 refuses "concept api/internal/bookmark imports api/pkg/bookmarkapi" api/internal/bookmark api/pkg/bookmarkapi
 refuses "contract api/pkg/bookmarkapi imports api/internal/bookmark" api/pkg/bookmarkapi api/internal/bookmark
 refuses "adapter api/internal/httpapi imports api/internal/sqlstore" api/internal/httpapi api/internal/sqlstore
+refuses "frontend cli/internal/cli imports api/pkg/bookmarkapi" cli/internal/cli api/pkg/bookmarkapi
 refuses "service worker/internal/titles imports worker/internal/delivery" worker/internal/titles worker/internal/delivery
 refuses "patterns/fresh has no role" patterns/fresh ""
 

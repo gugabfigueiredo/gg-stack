@@ -7,7 +7,7 @@ What the guide quotes: one example per kind of program, and one package per patt
 | [library/titlefetch](library/titlefetch) | fetches a page and reads its `<title>` | a public API at the module root, options with defaults |
 | [api](api) | stores and serves bookmarks; the only owner of the database | concept, store, HTTP boundary, published contract, two binaries sharing packages |
 | [worker](worker) | retries page titles that failed when a bookmark was added | a service combining two clients with its own rules, a queue that survives failures, when to acknowledge a message |
-| [cli](cli) | adds, gets, lists and exports bookmarks | subcommands, flags, exit codes, using a contract, writing a file safely |
+| [cli](cli) | adds, gets, lists and exports bookmarks | `main` as a blueprint, commands in a package of their own, flags, exit codes, using a contract, writing a file safely |
 | [patterns](patterns) | patterns tied to no technology | saving progress only after the work is safe, saving a change together with the message it owes, living through a source that is down, sharing memory between jobs, setting up and removing only your own, lists in pages and batches that fail in part |
 | [httpclient](httpclient) | patterns for clients of HTTP APIs: sessions, limits, failures, retries, remote jobs, time ranges and large answers | one package per pattern, the client of an imaginary API that uses them, and the application that injects its own decisions |
 | [temporal](temporal) | patterns for Temporal workflows: fanning out, stopping, cleaning up, resuming, waiting, running for a long time and keeping schedules up to date | one package per pattern, a small workflow that uses some of them, and tests that replay its recorded histories |
@@ -19,6 +19,8 @@ api/pkg/bookmarkapi/               the contract: wire types and client, used by 
 api/internal/bookmark/             the concept: types, sentinels, rules; declares the interfaces it consumes
 api/internal/httpapi/              HTTP boundary; maps sentinels to status codes; /live and /ready
 api/internal/sqlstore/             SQLite store with embedded migrations
+cli/internal/cli/                  the terminal: picks the command, reads its arguments, prints, sets the exit code
+cli/internal/apibookmarks/         gives the commands the bookmarks that the API keeps
 worker/internal/titles/            the title refresh
 worker/internal/delivery/          decides whether a message is acknowledged or comes back; a pattern no program here uses yet
 patterns/progress/                 goes on from a saved position, saved only once the work before it is safe
