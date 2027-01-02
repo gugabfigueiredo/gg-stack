@@ -43,7 +43,7 @@ func TestProgram_Run(t *testing.T) {
 		{
 			name:         "a command used wrongly - should print the usage and exit 2",
 			args:         []string{"put", "atlas"},
-			commandError: fmt.Errorf("%w: put takes no atlas", ErrUsage),
+			commandError: fmt.Errorf("%w: put takes no atlas", errUsage),
 			expectedArgs: []string{"atlas"},
 			expectedCode: 2,
 			expectedErrs: "shelf: usage: put takes no atlas\n" + usage,

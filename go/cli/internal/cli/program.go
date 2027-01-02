@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-var ErrUsage = errors.New("usage")
+var errUsage = errors.New("usage")
 
 type Command struct {
 	Name string
@@ -29,7 +29,7 @@ func (p Program) Run(ctx context.Context, args []string, errs io.Writer) int {
 	switch {
 	case err == nil:
 		return 0
-	case errors.Is(err, ErrUsage):
+	case errors.Is(err, errUsage):
 		fmt.Fprintf(errs, "%s: %v\n%s\n", p.Name, err, p.usage())
 		return 2
 	default:
@@ -40,14 +40,14 @@ func (p Program) Run(ctx context.Context, args []string, errs io.Writer) int {
 
 func (p Program) run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("%w: expected a command", ErrUsage)
+		return fmt.Errorf("%w: expected a command", errUsage)
 	}
 	for _, c := range p.Commands {
 		if c.Name == args[0] {
 			return c.Run(ctx, args[1:])
 		}
 	}
-	return fmt.Errorf("%w: unknown command %q", ErrUsage, args[0])
+	return fmt.Errorf("%w: unknown command %q", errUsage, args[0])
 }
 
 func (p Program) usage() string {
