@@ -405,10 +405,33 @@ api/internal/httpapi/              adapter: the HTTP boundary
 api/internal/sqlstore/             adapter: the SQLite store
 api/pkg/bookmarkapi/               contract: wire types and client
 worker/internal/titles/            service: refreshes missing titles
+cli/internal/cli/                  frontend: the commands and the terminal
+cli/internal/apibookmarks/         adapter: gives the commands the API's bookmarks
 httpclient/sessionresolver/        pattern: keep a session working
 httpclient/remoteapi/              library: one outside API
 httpclient/internal/remoteclients/ assembly: that API, for our users
 ```
+
+**A package is self-contained, like a small service.** Everything it declares can be built from the standard library, its own types and interfaces it declares itself. It asks for what it needs in its own words; whoever provides it imports the asker, never the other way round.
+[cli/internal/cli/handler.go:20](cli/internal/cli/handler.go#L20)
+```go
+type Bookmarks interface {
+	Add(ctx context.Context, pageURL string) (Bookmark, error)
+	Get(ctx context.Context, id int64) (Bookmark, error)
+	List(ctx context.Context, limit int) ([]Bookmark, error)
+	All(ctx context.Context) iter.Seq2[Bookmark, error]
+}
+```
+
+Only an adapter between two packages knows both. It does nothing but translate:
+[cli/internal/apibookmarks/bookmarks.go:52](cli/internal/apibookmarks/bookmarks.go#L52)
+```go
+func shown(b bookmarkapi.Bookmark) cli.Bookmark {
+	return cli.Bookmark{ID: b.ID, URL: b.URL, Title: b.Title}
+}
+```
+
+The CLI shows this rule. `api` and `worker` don't follow it yet.
 
 **An adapter exposes one IO frontier and decides nothing.** It knows its API or database: protocol, limits, errors. It selects what to expose; what a result means is the caller's decision. A page without a title is an empty title, not a failure.
 [library/titlefetch/client.go:79](library/titlefetch/client.go#L79)
@@ -440,7 +463,7 @@ api/internal/bookmark/   what a bookmark is, and when it is valid
 worker/internal/titles/  when a bookmark's title is fetched again, and when to give up for now
 ```
 
-**Imports follow the role.** A concept and a contract import nothing of ours; a service may import concepts and contracts; an adapter may import all of those and services, never another adapter. A pattern imports nothing of ours; a library may use patterns; an assembly joins both. Enforced by [check-imports.sh](scripts/check-imports.sh).
+**Imports follow the role.** A concept and a contract import nothing of ours; a service may import concepts and contracts; an adapter may import all of those and services, never another adapter; it may import a frontend to give it what it asks for. A frontend imports nothing of ours. A pattern imports nothing of ours; a library may use patterns; an assembly joins both. Enforced by [check-imports.sh](scripts/check-imports.sh).
 
 **A package that needs behaviour from outside declares the interface.** The concept asks for a title without knowing who fetches it, so no import can turn into a cycle.
 [api/internal/bookmark/service.go:27](api/internal/bookmark/service.go#L27)
@@ -499,6 +522,34 @@ cli/cmd/bookmarks/    add, get, list, export
 [worker/cmd/worker/main.go:39](worker/cmd/worker/main.go#L39)
 ```go
 bookmarks := bookmarkapi.NewClient(bookmarkapi.Options{BaseURL: cfg.APIURL})
+```
+
+**`main` is the blueprint of the program.** Read from top to bottom it says what the program is made of and what it offers: config, resources, how they fit together, the commands, run. Whatever does work lives in a package. Each package declares the options it takes, and `main` fills them in; a second file in `main` is only there to break up a `run` that grew too long.
+[cli/cmd/bookmarks/main.go:23](cli/cmd/bookmarks/main.go#L23)
+```go
+client := bookmarkapi.NewClient(bookmarkapi.Options{BaseURL: os.Getenv("BOOKMARKS_API_URL")})
+h := cli.NewHandler(apibookmarks.New(client), out)
+
+program := cli.Program{
+	Name:  "bookmarks",
+	Notes: "Reads the API address from BOOKMARKS_API_URL (default http://localhost:8080).",
+	Commands: []cli.Command{
+		{Name: "add", Args: "<url>", Help: "save a page", Run: h.Add},
+		{Name: "get", Args: "<id>", Help: "show one bookmark", Run: h.Get},
+		{Name: "list", Args: "[-limit n]", Help: "show the newest bookmarks", Run: h.List},
+		{Name: "export", Args: "<file>", Help: "write every bookmark to a new file", Run: h.Export},
+	},
+}
+```
+
+**The terminal belongs to `internal/cli`, as HTTP belongs to the package with the handlers.** It picks the command, splits and checks the arguments, prints, and sets the exit code. A command reads its input, makes one call and prints the answer; what takes several calls or decides something is a service's work.
+[cli/internal/cli/handler.go:57](cli/internal/cli/handler.go#L57)
+```go
+b, err := h.bookmarks.Get(ctx, id)
+if err != nil {
+	return fmt.Errorf("get %d: %w", id, err)
+}
+return printBookmark(h.out, b)
 ```
 
 **Wire by hand in `main`: config → logger → resources → wire → run.**

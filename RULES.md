@@ -84,6 +84,8 @@ Rules a script could decide, and nothing decides yet.
 | A Temporal activity states its full `RetryPolicy` | `go/STYLE.md` | `gocheck` |
 | A workflow is called by its function, not by a string | `go/STYLE.md` | `gocheck` |
 | A waiting loop also ends when its context does | `go/STYLE.md` | `gocheck` |
+| `main` only puts the program together: no types, methods or flags in `package main` | `go/STYLE.md` | `gocheck` |
+| A package imports no package of ours to build what it declares | `go/STYLE.md` | `check-imports.sh` holds the CLI example to it; `gocheck` could do it in any project |
 | A small interface is declared by its consumer | `go/STYLE.md` | `gocheck` |
 | Tests follow testify's own habits | `skills/go-test/SKILL.md` | `style-check.sh` runs `testifylint` where it is installed; no test shows it |
 | A constructor starts no goroutine | `skills/code-style/SKILL.md` | `gocheck` |
