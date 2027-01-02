@@ -1,6 +1,7 @@
 package apibookmarks
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,75 @@ import (
 )
 
 var _ cli.Bookmarks = (*Bookmarks)(nil)
+
+func TestBookmarks_One(t *testing.T) {
+	add := func(b *Bookmarks, ctx context.Context) (cli.Bookmark, error) { return b.Add(ctx, "https://a.test") }
+	get := func(b *Bookmarks, ctx context.Context) (cli.Bookmark, error) { return b.Get(ctx, 1) }
+
+	tt := []struct {
+		name            string
+		call            func(b *Bookmarks, ctx context.Context) (cli.Bookmark, error)
+		status          int
+		body            string
+		expectedOutput  cli.Bookmark
+		expectedRequest string
+		expectedError   string
+	}{
+		{
+			name:            "add a page - should return the saved bookmark",
+			call:            add,
+			status:          http.StatusCreated,
+			body:            `{"id":1,"url":"https://a.test","title":"A"}`,
+			expectedOutput:  cli.Bookmark{ID: 1, URL: "https://a.test", Title: "A"},
+			expectedRequest: "POST /bookmarks",
+		},
+		{
+			name:            "add a page already saved - should return the reason the api gave",
+			call:            add,
+			status:          http.StatusConflict,
+			body:            `{"error":"bookmark already exists"}`,
+			expectedRequest: "POST /bookmarks",
+			expectedError:   "already exists: bookmark already exists",
+		},
+		{
+			name:            "get a bookmark - should return it",
+			call:            get,
+			status:          http.StatusOK,
+			body:            `{"id":1,"url":"https://a.test","title":"A"}`,
+			expectedOutput:  cli.Bookmark{ID: 1, URL: "https://a.test", Title: "A"},
+			expectedRequest: "GET /bookmarks/1",
+		},
+		{
+			name:            "get an unknown bookmark - should return the reason the api gave",
+			call:            get,
+			status:          http.StatusNotFound,
+			body:            `{"error":"bookmark not found"}`,
+			expectedRequest: "GET /bookmarks/1",
+			expectedError:   "not found: bookmark not found",
+		},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			var request string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				request = r.Method + " " + r.URL.RequestURI()
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, tc.body)
+			}))
+			defer srv.Close()
+
+			output, err := tc.call(New(bookmarkapi.NewClient(bookmarkapi.Options{BaseURL: srv.URL})), t.Context())
+			if tc.expectedError != "" {
+				assert.EqualError(t, err, tc.expectedError)
+			} else {
+				assert.NoError(t, err)
+			}
+			assert.Equal(t, tc.expectedOutput, output)
+			assert.Equal(t, tc.expectedRequest, request)
+		})
+	}
+}
 
 func TestBookmarks_List(t *testing.T) {
 	tt := []struct {

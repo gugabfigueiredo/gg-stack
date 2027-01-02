@@ -17,18 +17,18 @@ func New(client *bookmarkapi.Client) *Bookmarks {
 	return &Bookmarks{client: client}
 }
 
-func (s *Bookmarks) Add(ctx context.Context, pageURL string) (cli.Bookmark, error) {
-	b, err := s.client.Add(ctx, pageURL)
+func (a *Bookmarks) Add(ctx context.Context, pageURL string) (cli.Bookmark, error) {
+	b, err := a.client.Add(ctx, pageURL)
 	return shown(b), err
 }
 
-func (s *Bookmarks) Get(ctx context.Context, id int64) (cli.Bookmark, error) {
-	b, err := s.client.Get(ctx, id)
+func (a *Bookmarks) Get(ctx context.Context, id int64) (cli.Bookmark, error) {
+	b, err := a.client.Get(ctx, id)
 	return shown(b), err
 }
 
-func (s *Bookmarks) List(ctx context.Context, limit int) ([]cli.Bookmark, error) {
-	bms, err := s.client.List(ctx, limit)
+func (a *Bookmarks) List(ctx context.Context, limit int) ([]cli.Bookmark, error) {
+	bms, err := a.client.List(ctx, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -39,9 +39,9 @@ func (s *Bookmarks) List(ctx context.Context, limit int) ([]cli.Bookmark, error)
 	return out, nil
 }
 
-func (s *Bookmarks) All(ctx context.Context) iter.Seq2[cli.Bookmark, error] {
+func (a *Bookmarks) All(ctx context.Context) iter.Seq2[cli.Bookmark, error] {
 	return func(yield func(cli.Bookmark, error) bool) {
-		for b, err := range s.client.All(ctx) {
+		for b, err := range a.client.All(ctx) {
 			if !yield(shown(b), err) {
 				return
 			}
