@@ -9,16 +9,27 @@ import (
 	"iter"
 	"os"
 	"strconv"
-
-	"github.com/gugabfigueiredo/gg-stack/go/api/pkg/bookmarkapi"
 )
 
+type Bookmark struct {
+	ID    int64
+	URL   string
+	Title string
+}
+
+type Bookmarks interface {
+	Add(ctx context.Context, pageURL string) (Bookmark, error)
+	Get(ctx context.Context, id int64) (Bookmark, error)
+	List(ctx context.Context, limit int) ([]Bookmark, error)
+	All(ctx context.Context) iter.Seq2[Bookmark, error]
+}
+
 type Handler struct {
-	bookmarks *bookmarkapi.Client
+	bookmarks Bookmarks
 	out       io.Writer
 }
 
-func NewHandler(bookmarks *bookmarkapi.Client, out io.Writer) *Handler {
+func NewHandler(bookmarks Bookmarks, out io.Writer) *Handler {
 	return &Handler{bookmarks: bookmarks, out: out}
 }
 
@@ -88,12 +99,12 @@ func (h *Handler) Export(ctx context.Context, args []string) error {
 	return nil
 }
 
-func writeAndClose(file io.WriteCloser, bookmarks iter.Seq2[bookmarkapi.Bookmark, error]) error {
+func writeAndClose(file io.WriteCloser, bookmarks iter.Seq2[Bookmark, error]) error {
 	writeErr := printAll(file, bookmarks)
 	return errors.Join(writeErr, file.Close())
 }
 
-func printAll(out io.Writer, bookmarks iter.Seq2[bookmarkapi.Bookmark, error]) error {
+func printAll(out io.Writer, bookmarks iter.Seq2[Bookmark, error]) error {
 	for b, err := range bookmarks {
 		if err != nil {
 			return err
@@ -105,7 +116,7 @@ func printAll(out io.Writer, bookmarks iter.Seq2[bookmarkapi.Bookmark, error]) e
 	return nil
 }
 
-func printBookmark(out io.Writer, b bookmarkapi.Bookmark) error {
+func printBookmark(out io.Writer, b Bookmark) error {
 	if _, err := fmt.Fprintf(out, "%d\t%s\t%s\n", b.ID, b.Title, b.URL); err != nil {
 		return fmt.Errorf("print bookmark %d: %w", b.ID, err)
 	}

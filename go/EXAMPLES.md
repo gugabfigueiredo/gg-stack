@@ -20,6 +20,7 @@ api/internal/bookmark/             the concept: types, sentinels, rules; declare
 api/internal/httpapi/              HTTP boundary; maps sentinels to status codes; /live and /ready
 api/internal/sqlstore/             SQLite store with embedded migrations
 cli/internal/cli/                  the terminal: picks the command, reads its arguments, prints, sets the exit code
+cli/internal/apibookmarks/         gives the commands the bookmarks that the API keeps
 worker/internal/titles/            the title refresh
 worker/internal/delivery/          decides whether a message is acknowledged or comes back; a pattern no program here uses yet
 patterns/progress/                 goes on from a saved position, saved only once the work before it is safe

@@ -304,7 +304,7 @@ defer store.Close()
 ```
 
 **A failed close is a failed write.** The last bytes may only reach the disk on `Close`, so a writer returns its error, and nothing counts as written before that. Where `Close` publishes the output, a failed write aborts instead. `defer Close()` is for what was only read, or what confirmed each write already, such as a database.
-[cli/internal/cli/handler.go:92](cli/internal/cli/handler.go#L92)
+[cli/internal/cli/handler.go:103](cli/internal/cli/handler.go#L103)
 ```go
 writeErr := printAll(file, bookmarks)
 return errors.Join(writeErr, file.Close())

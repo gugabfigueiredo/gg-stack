@@ -10,7 +10,8 @@ Fails when a package in any module imports a gg-stack package its role does not 
   concept   one concept's rules             nothing
   contract  wire types and client in pkg/   nothing
   service   rules over several packages     concepts, contracts
-  adapter   one IO frontier                 concepts, contracts, services
+  adapter   one IO frontier                 concepts, contracts, services, frontends
+  frontend  the terminal of a program       nothing
   library   one outside API                 patterns
   pattern   a problem solved for anyone     nothing
   tool      checks code, isn't an example     nothing
@@ -32,7 +33,8 @@ patterns="patterns/progress patterns/lastknown patterns/memorybudget patterns/se
   httpclient/retrypolicy httpclient/remotejob httpclient/timewindow httpclient/splitting patterns/bulk
   temporal/fanout temporal/stopping temporal/cleanup temporal/outcome temporal/resume temporal/turns temporal/reconcile
   worker/internal/delivery"
-adapters="api/internal/httpapi api/internal/sqlstore cli/internal/cli"
+adapters="api/internal/httpapi api/internal/sqlstore cli/internal/apibookmarks"
+frontends="cli/internal/cli"
 tools="gocheck"
 assemblies="httpclient/internal/remoteclients temporal/longrun temporal/internal/copying"
 
@@ -64,7 +66,9 @@ while read -r path imports; do
   elif has "$assemblies" "$pkg"; then
     role=assembly permit="$libraries $patterns $assemblies"
   elif has "$adapters" "$pkg"; then
-    role=adapter permit="$concepts $services"
+    role=adapter permit="$concepts $services $frontends"
+  elif has "$frontends" "$pkg"; then
+    role=frontend permit=""
   elif has "$tools" "$pkg"; then
     role=tool permit=""
   else

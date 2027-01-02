@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/gugabfigueiredo/gg-stack/go/api/pkg/bookmarkapi"
+	"github.com/gugabfigueiredo/gg-stack/go/cli/internal/apibookmarks"
 	"github.com/gugabfigueiredo/gg-stack/go/cli/internal/cli"
 )
 
@@ -20,7 +21,7 @@ func run(args []string, out, errs io.Writer) int {
 	defer stop()
 
 	client := bookmarkapi.NewClient(bookmarkapi.Options{BaseURL: os.Getenv("BOOKMARKS_API_URL")})
-	h := cli.NewHandler(client, out)
+	h := cli.NewHandler(apibookmarks.New(client), out)
 
 	program := cli.Program{
 		Name:  "bookmarks",
