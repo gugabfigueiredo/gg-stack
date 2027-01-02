@@ -21,20 +21,40 @@ Each guide quotes a working example that lives next to it, and a check fails whe
 
 ## What to expect
 
-What gg-stack is for, and how far that has been shown. Last updated 2027-01-01.
+What gg-stack is for, and how far that has been shown. Last updated 2027-01-02.
 
 | We want | So far |
 |---|---|
-| Agents pick the known solution to a known problem | Shown in one narrow test: Claude Opus 5.6, given the list of problems, named the right pattern in 51 of 54 tries. A 9B model got 1 of 3 |
+| Agents pick the known solution to a known problem | Only when they are made to look. Given the list of problems, Claude Opus 5.6 named the right pattern in 51 of 54 tries, a 9B model in 1 of 3. Left to itself, Codex looked in 1 of 21 runs |
 | Programs that solve the same problem look alike | Mixed. Three different programs: 3.3 of 5 with gg-stack, 2.0 without. The same task solved three times: 4.0 against 3.3 in one test, 3.7 against 4.0 in another. Claude was the judge, without knowing which was which |
 | Small local models solve more | Not proven. With the patterns 6 of 12, without 3 of 12, which can be chance. The bug-fix skill alone did worse than nothing |
 | Strong models are right more often | Not shown. They solve our tasks without it too |
 | "Done" means done | Not proven. None of 9 runs with guards said done while wrong, 3 of 12 without did, but 5 of those 9 ran out of time. The patterns alone made no difference |
-| It saves time or money | No for Claude: 54 to 70% more money, and slower. For Codex it saved output tokens on one task of five |
+| It saves time or money | No. Claude: 54 to 70% more money, and slower. Codex with `v0.11.1`: a third more time and nearly twice the tokens read |
 
 ### Test results
 
 An agent gets a Go task and is scored with tests it never saw. "Solved" means those tests pass at the end. With Codex and Goose, a wrong "done" was usually sent back and the agent went on, so "right at once" counts the first "done".
+
+**A release, installed by its own installer** with skills, guards, patterns and code checks. Codex CLI 0.180.0 with `gpt-6.3-astra` at low effort, 7 bugs in Go code, 3 runs each, 2 January 2027:
+
+| | Nothing | `v0.3.0` | `v0.11.1` |
+|---|---|---|---|
+| Solved | 21 of 21 | 21 of 21 | 21 of 21 |
+| Right at once, 5 tasks | 11 of 15 | 12 of 15 | 13 of 15 |
+| Right at once, 2 tasks made from our own code (e) | 6 of 6 | 6 of 6 | 6 of 6 |
+| Runs without a comment our rules don't allow | 4 of 21 | 4 of 21 | 21 of 21 |
+| Such comments | 54 | 38 | 0 |
+| Time a run, mean | 1.2 min | 1.4 min | 1.6 min |
+| Tokens written a run, mean | 1,803 | 2,069 | 2,193 |
+| Tokens read a run, mean, most of them from the cache | 111,000 | 176,000 | 201,000 |
+
+- **These tasks are too easy for this model to show whether gg-stack helps it solve more.** It solved all of them without. The difference in "right at once" is two runs, which can be chance.
+- **What gg-stack did was keep our rule on comments**, mostly by refusing them at the end of a turn. That is our taste, which the side with nothing was never told, and it doesn't say the code works better. About half of the comments (29 of 54, 22 of 38) are in packages that already had such comments.
+- **It cost about a third more time** and nearly twice the tokens read.
+- **The patterns were hardly tested.** One of the 21 runs with `v0.11.1` looked one up, and none with `v0.3.0`. Codex wrote all its Go code through the shell, and our guard that points to the patterns doesn't recognise a file written that way, so it never spoke. The one run that did look was also the only one of nine, on the hardest task, to be right at once. One run proves nothing, but that is what to test next.
+- **Of the skills, Codex used almost only the one for Go tests.**
+- (e) The copy of gg-stack in these runs leaves out the code the bug was put into, with its page and tests.
 
 **The patterns**, without our skills and guards (Codex also ran our code checker):
 
@@ -65,10 +85,10 @@ An agent gets a Go task and is scored with tests it never saw. "Solved" means th
 
 - **The numbers are small.** One to three runs a task. They show large differences only.
 - **We made gg-stack, and most of the tasks and hidden tests.** Between rounds we looked at what failed and changed gg-stack and the setup, so the 4B tasks weren't new to it. Both sides of that test did worse each round, and we don't know why.
-- **No release has been measured.** These tests ran from 23 to 30 December 2026, on versions from before `v0.1.0`.
-- **Not tried with a model:** the stop after two failed fixes (`v0.6.0`) and the three verdicts (`v0.7.0`). On 44 recorded runs the stop would have come in 7 of the 23 that ended wrong, in 1 of the 20 that ended right, and not in the one without a known result.
-- **Not tested on tasks:** patterns, skills and guards together in today's form, the guards with Claude Code, Codex or Antigravity, languages other than Go, large projects, and use by other people.
-- **Left out above:** trial runs that only served to set up the tests, and six Codex runs that couldn't start because a file was missing.
+- **Only the first table measures a release.** The others ran from 23 to 30 December 2026, on versions from before `v0.1.0`.
+- **Hardly tried with a model:** the stop after two failed fixes (`v0.6.0`) was on in the 21 runs with `v0.11.1` but never came in, and it doesn't see changes made through the shell. The three verdicts (`v0.7.0`) were used in one run. On 44 recorded runs the stop would have come in 7 of the 23 that ended wrong, in 1 of the 20 that ended right, and not in the one without a known result.
+- **Not tested on tasks:** a release with Claude Code, Goose or Antigravity (Goose is being tested now), languages other than Go, large projects, and use by other people.
+- **Left out above:** trial runs that only served to set up the tests, and six Codex runs that couldn't start because a file was missing, and one that we stopped and started again.
 - **You can't repeat these tests yet.** The tasks and raw results aren't published.
 
 The patterns, hooks, skills and setup have their own tests (`go/scripts/test.sh`, `test/all.py`), which have to pass before a release. They show that the code does what it says, not that agents do better with it.
