@@ -370,12 +370,10 @@ func NewClient(opts Options) *Client {
 ```
 
 **Small interfaces, declared by the consumer.** *over* provider-side `IStore`
-[worker/internal/titles/titles.go:19](worker/internal/titles/titles.go#L19)
+[api/internal/bookmark/service.go:27](api/internal/bookmark/service.go#L27)
 ```go
-type Bookmarks interface {
-	ListUntitled(ctx context.Context, limit int) ([]bookmarkapi.Bookmark, error)
-	SetTitle(ctx context.Context, id int64, title string) error
-	DeferTitle(ctx context.Context, id int64, nextTry time.Time) error
+type TitleFetcher interface {
+	Title(ctx context.Context, pageURL string) (string, error)
 }
 ```
 
@@ -431,7 +429,7 @@ func shown(b bookmarkapi.Bookmark) cli.Bookmark {
 }
 ```
 
-The CLI shows this rule. `api` and `worker` don't follow it yet.
+Besides adapters, only what is made to join packages imports them: an assembly, and a library built on patterns. New code follows this rule. In `worker` and `api`, a service and the handlers still import the types of another package; don't copy that.
 
 **An adapter exposes one IO frontier and decides nothing.** It knows its API or database: protocol, limits, errors. It selects what to expose; what a result means is the caller's decision. A page without a title is an empty title, not a failure.
 [library/titlefetch/client.go:79](library/titlefetch/client.go#L79)
@@ -463,7 +461,7 @@ api/internal/bookmark/   what a bookmark is, and when it is valid
 worker/internal/titles/  when a bookmark's title is fetched again, and when to give up for now
 ```
 
-**Imports follow the role.** A concept and a contract import nothing of ours; a service may import concepts and contracts; an adapter may import all of those and services, never another adapter; it may import a frontend to give it what it asks for. A frontend imports nothing of ours. A pattern imports nothing of ours; a library may use patterns; an assembly joins both. Enforced by [check-imports.sh](scripts/check-imports.sh).
+**Imports follow the role.** A concept and a contract import nothing of ours; a service may import concepts and contracts, as `worker` does, though new ones declare their own types; an adapter may import all of those and services, never another adapter; it may import a frontend to give it what it asks for. A frontend imports nothing of ours. A pattern imports nothing of ours; a library may use patterns; an assembly joins both. Enforced by [check-imports.sh](scripts/check-imports.sh).
 
 **A package that needs behaviour from outside declares the interface.** The concept asks for a title without knowing who fetches it, so no import can turn into a cycle.
 [api/internal/bookmark/service.go:27](api/internal/bookmark/service.go#L27)
@@ -524,7 +522,7 @@ cli/cmd/bookmarks/    add, get, list, export
 bookmarks := bookmarkapi.NewClient(bookmarkapi.Options{BaseURL: cfg.APIURL})
 ```
 
-**`main` is the blueprint of the program.** Read from top to bottom it says what the program is made of and what it offers: config, resources, how they fit together, the commands, run. Whatever does work lives in a package. Each package declares the options it takes, and `main` fills them in; a second file in `main` is only there to break up a `run` that grew too long.
+**`main` is the blueprint of the program.** Read from top to bottom it says what the program is made of and what it offers: config, resources, how they fit together, the commands, run. Whatever does work lives in a package: `package main` declares no types and no methods, and parses no flags. Each package declares the options it takes, and `main` fills them in; a second file in `main` is only there to break up a `run` that grew too long.
 [cli/cmd/bookmarks/main.go:23](cli/cmd/bookmarks/main.go#L23)
 ```go
 client := bookmarkapi.NewClient(bookmarkapi.Options{BaseURL: os.Getenv("BOOKMARKS_API_URL")})
@@ -542,7 +540,9 @@ program := cli.Program{
 }
 ```
 
-**The terminal belongs to `internal/cli`, as HTTP belongs to the package with the handlers.** It picks the command, splits and checks the arguments, prints, and sets the exit code. A command reads its input, makes one call and prints the answer; what takes several calls or decides something is a service's work.
+The CLI shows this rule. `api` and `worker` still keep their config in a file of its own, and `worker` its loop in `main`; don't copy that.
+
+**The terminal belongs to `internal/cli`, as HTTP belongs to the package with the handlers.** It picks the command, splits and checks the arguments, prints, and sets the exit code. A command reads its input, makes one call and prints the answer, or writes it to the file it was given; what takes several calls or decides something is a service's work.
 [cli/internal/cli/handler.go:57](cli/internal/cli/handler.go#L57)
 ```go
 b, err := h.bookmarks.Get(ctx, id)
