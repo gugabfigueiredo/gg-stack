@@ -25,7 +25,8 @@ func TestRun(t *testing.T) {
 		body            string
 		expectedOutput  string
 		expectedRequest string
-		expectedError   error
+		expectedCode    int
+		expectedError   string
 	}{
 		{
 			name:            "add a url - should print the new bookmark",
@@ -41,7 +42,8 @@ func TestRun(t *testing.T) {
 			status:          http.StatusConflict,
 			body:            `{"error":"bookmark already exists"}`,
 			expectedRequest: "POST /bookmarks",
-			expectedError:   errors.New("add https://go.dev: already exists: bookmark already exists"),
+			expectedCode:    1,
+			expectedError:   "bookmarks: add https://go.dev: already exists: bookmark already exists",
 		},
 		{
 			name:            "get an id - should print that bookmark",
@@ -60,43 +62,40 @@ func TestRun(t *testing.T) {
 			expectedRequest: "GET /bookmarks?limit=2",
 		},
 		{
-			name:          "no command - should return a usage error",
-			expectedError: fmt.Errorf("%w: expected a command", errUsage),
-		},
-		{
-			name:          "unknown command - should return a usage error",
-			args:          []string{"drop"},
-			expectedError: fmt.Errorf("%w: unknown command %q", errUsage, "drop"),
-		},
-		{
 			name:          "get a non-numeric id - should return a usage error",
 			args:          []string{"get", "abc"},
-			expectedError: fmt.Errorf("%w: id %q is not a number", errUsage, "abc"),
+			expectedCode:  2,
+			expectedError: "bookmarks: usage: id \"abc\" is not a number",
 		},
 		{
 			name:          "list with an unknown flag - should return a usage error",
 			args:          []string{"list", "-all"},
-			expectedError: fmt.Errorf("%w: list: flag provided but not defined: -all", errUsage),
+			expectedCode:  2,
+			expectedError: "bookmarks: usage: list: flag provided but not defined: -all",
 		},
 		{
 			name:          "add without a url - should return a usage error",
 			args:          []string{"add"},
-			expectedError: fmt.Errorf("%w: add takes one url, got 0", errUsage),
+			expectedCode:  2,
+			expectedError: "bookmarks: usage: add takes one url, got 0",
 		},
 		{
 			name:          "get two ids - should return a usage error",
 			args:          []string{"get", "1", "2"},
-			expectedError: fmt.Errorf("%w: get takes one id, got 2", errUsage),
+			expectedCode:  2,
+			expectedError: "bookmarks: usage: get takes one id, got 2",
 		},
 		{
 			name:          "export without a file - should return a usage error",
 			args:          []string{"export"},
-			expectedError: fmt.Errorf("%w: export takes one file, got 0", errUsage),
+			expectedCode:  2,
+			expectedError: "bookmarks: usage: export takes one file, got 0",
 		},
 		{
 			name:          "list with an argument - should return a usage error",
 			args:          []string{"list", "all"},
-			expectedError: fmt.Errorf("%w: list takes no arguments, got \"all\"", errUsage),
+			expectedCode:  2,
+			expectedError: "bookmarks: usage: list takes no arguments, got \"all\"",
 		},
 		{
 			name:            "get an unknown id - should return the reason the api gave",
@@ -104,7 +103,8 @@ func TestRun(t *testing.T) {
 			status:          http.StatusNotFound,
 			body:            `{"error":"bookmark not found"}`,
 			expectedRequest: "GET /bookmarks/9",
-			expectedError:   errors.New("get 9: not found: bookmark not found"),
+			expectedCode:    1,
+			expectedError:   "bookmarks: get 9: not found: bookmark not found",
 		},
 		{
 			name:            "list while the api fails - should return the error",
@@ -112,7 +112,8 @@ func TestRun(t *testing.T) {
 			status:          http.StatusBadGateway,
 			body:            `upstream down`,
 			expectedRequest: "GET /bookmarks?limit=0",
-			expectedError:   errors.New("list: status 502: upstream down"),
+			expectedCode:    1,
+			expectedError:   "bookmarks: list: status 502: upstream down",
 		},
 	}
 
@@ -127,13 +128,11 @@ func TestRun(t *testing.T) {
 			defer srv.Close()
 			t.Setenv("BOOKMARKS_API_URL", srv.URL)
 
-			var output bytes.Buffer
-			err := run(tc.args, &output)
-			if tc.expectedError != nil {
-				assert.EqualError(t, err, tc.expectedError.Error())
-			} else {
-				assert.NoError(t, err)
-			}
+			var output, errs bytes.Buffer
+			code := run(tc.args, &output, &errs)
+			assert.Equal(t, tc.expectedCode, code)
+			printed, _, _ := strings.Cut(errs.String(), "\n")
+			assert.Equal(t, tc.expectedError, printed)
 			assert.Equal(t, tc.expectedOutput, output.String())
 			assert.Equal(t, tc.expectedRequest, request)
 		})
@@ -147,8 +146,10 @@ func TestRun_OutputClosed(t *testing.T) {
 	defer srv.Close()
 	t.Setenv("BOOKMARKS_API_URL", srv.URL)
 
-	err := run([]string{"list"}, &FileStub{WriteError: os.ErrClosed})
-	assert.EqualError(t, err, "print bookmark 2: file already closed")
+	var errs bytes.Buffer
+	code := run([]string{"list"}, &FileStub{WriteError: os.ErrClosed}, &errs)
+	assert.Equal(t, 1, code)
+	assert.Equal(t, "bookmarks: print bookmark 2: file already closed\n", errs.String())
 }
 
 func TestRun_Export(t *testing.T) {
@@ -157,6 +158,7 @@ func TestRun_Export(t *testing.T) {
 		existing      string
 		failSecond    bool
 		expectedFile  string
+		expectedCode  int
 		expectedError string
 	}{
 		{
@@ -166,13 +168,15 @@ func TestRun_Export(t *testing.T) {
 		{
 			name:          "a page fails - should leave no partial file",
 			failSecond:    true,
-			expectedError: "export to FILE: status 502: upstream down",
+			expectedCode:  1,
+			expectedError: "bookmarks: export to FILE: status 502: upstream down\n",
 		},
 		{
 			name:          "file already exists - should leave it alone",
 			existing:      "keep me",
 			expectedFile:  "keep me",
-			expectedError: "export: open FILE: file exists",
+			expectedCode:  1,
+			expectedError: "bookmarks: export: open FILE: file exists\n",
 		},
 	}
 
@@ -197,12 +201,10 @@ func TestRun_Export(t *testing.T) {
 			if tc.existing != "" {
 				require.NoError(t, os.WriteFile(file, []byte(tc.existing), 0o644))
 			}
-			err := run([]string{"export", file}, &bytes.Buffer{})
-			if tc.expectedError != "" {
-				assert.EqualError(t, err, strings.ReplaceAll(tc.expectedError, "FILE", file))
-			} else {
-				assert.NoError(t, err)
-			}
+			var errs bytes.Buffer
+			code := run([]string{"export", file}, &bytes.Buffer{}, &errs)
+			assert.Equal(t, tc.expectedCode, code)
+			assert.Equal(t, strings.ReplaceAll(tc.expectedError, "FILE", file), errs.String())
 			written, _ := os.ReadFile(file)
 			assert.Equal(t, tc.expectedFile, string(written))
 			if tc.expectedFile == "" {

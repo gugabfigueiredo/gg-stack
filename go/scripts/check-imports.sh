@@ -32,7 +32,7 @@ patterns="patterns/progress patterns/lastknown patterns/memorybudget patterns/se
   httpclient/retrypolicy httpclient/remotejob httpclient/timewindow httpclient/splitting patterns/bulk
   temporal/fanout temporal/stopping temporal/cleanup temporal/outcome temporal/resume temporal/turns temporal/reconcile
   worker/internal/delivery"
-adapters="api/internal/httpapi api/internal/sqlstore"
+adapters="api/internal/httpapi api/internal/sqlstore cli/internal/cli"
 tools="gocheck"
 assemblies="httpclient/internal/remoteclients temporal/longrun temporal/internal/copying"
 

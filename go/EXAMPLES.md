@@ -19,6 +19,7 @@ api/pkg/bookmarkapi/               the contract: wire types and client, used by 
 api/internal/bookmark/             the concept: types, sentinels, rules; declares the interfaces it consumes
 api/internal/httpapi/              HTTP boundary; maps sentinels to status codes; /live and /ready
 api/internal/sqlstore/             SQLite store with embedded migrations
+cli/internal/cli/                  the terminal: picks the command, prints the usage, sets the exit code
 worker/internal/titles/            the title refresh
 worker/internal/delivery/          decides whether a message is acknowledged or comes back; a pattern no program here uses yet
 patterns/progress/                 goes on from a saved position, saved only once the work before it is safe
