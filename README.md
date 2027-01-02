@@ -66,7 +66,7 @@ An agent gets a Go task and is scored with tests it never saw. "Solved" means th
 | Said "done" on wrong code | in 3 of 7 runs, 6 times | in 1 of 7 runs, once |
 | Out of time | 3 of 7 | 4 of 7 |
 
-- (f) **Two faults of ours were in the way.** The prompt told this side to look up our patterns, and our own guard refused 20 commands that only read our files, 13 of them look-ups, because it took `2>&1` or `2>/dev/null` for a change. In two runs the model never got to see a pattern; both ended with right code, one of them out of time. In another run the guard asked for print statements and then refused three of them. Both are mended on a branch, for the next release, and the round has to be done again with it.
+- (f) **Two faults of ours were in the way.** The prompt told this side to look up our patterns, and our own guard refused 20 commands that only read our files, 13 of them look-ups, because it took `2>&1` or `2>/dev/null` for a change. In two runs the model never got to see a pattern; both ended with right code, one of them out of time. In another run the guard asked for print statements and then refused three of them. Both are mended in `v0.11.2`, and the round has to be done again with it.
 - Fewer wrong "dones" is what the guards are for, but with one run a task it can still be chance. Three of the seven runs with gg-stack never said done at all, against one without, and in the run that did so wrongly our guard had sent it back twice before.
 - Of the two tasks made from our own code, both sides solved one.
 
