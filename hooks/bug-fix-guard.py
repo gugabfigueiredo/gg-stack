@@ -130,6 +130,8 @@ SHELL_WRITE = re.compile(
     r"|\b(?:cp|mv)\s+[^;|&]*\s([^\s;|&'\"]+" + EXT + r")\s*(?:$|[;|&\n])")
 GUARD_FILE = re.compile(r'\.agents/(hooks|plugins|state)\b|\.local/share/gg-stack\b')
 CHANGES_FILES = re.compile(r'(>|\b(rm|mv|cp|tee|chmod|ln|truncate|unlink)\b|\bsed\s+.*-i)')
+NO_FILE = re.compile(r'[\d&]?>>?(\s*&\d(?=[\s;|&)]|$)|&?\s*/dev/(null|stderr)\b)')
+LOOK_UP = re.compile(r'find-pattern\.sh([ \t]+("[^"$`\\]*"|\'[^\']*\'|[\w-]+(?=[\s;|&)]|$)))+')
 PROOF = re.compile(r'bug-fix-guard\.py[\'"]?\s+--proof\s+(\S.*)')
 TAKE_BACK = re.compile(r'bug-fix-guard\.py[\'"]?\s+--take-back\b')
 CAUSE = re.compile(r'bug-fix-guard\.py[\'"]?\s+(--(?:ruled-out|cause)\b.*)', re.S)
@@ -490,6 +492,19 @@ def without_prints(text):
     return lines
 
 
+def without_last_return(code):
+    """Drop a return that is the last line of a function, right below a print."""
+    lines = (code or '').split('\n')
+    return '\n'.join(line for n, line in enumerate(lines) if not (
+        re.match(r'\s*return\b', line) and lines[n + 1:n + 2] == ['}'] and n and PRINT.search(lines[n - 1])))
+
+
+def only_prints_and_returns(before, now, then):
+    """Say whether a change adds prints with the return Go asks for below them, and nothing else."""
+    bare = without_last_return(then)
+    return bare != then and without_prints(bare) in (without_prints(before), without_prints(now))
+
+
 def only_looks(before, now, then):
     """Say whether a change only adds or removes prints, or takes the agent's own changes back."""
     was, has, gets = without_prints(before), without_prints(now), without_prints(then)
@@ -752,7 +767,9 @@ def before_code(state, full, given):
             state['before'][full] = now
     elif mark(now) != state['left'].get(full):
         state['others'] = sorted({*state['others'], full})
-    looks = only_looks(state['before'].get(full), now, after_edits(given, now))
+    then = after_edits(given, now)
+    looks = only_looks(state['before'].get(full), now, then) or (
+        full.endswith('.go') and only_prints_and_returns(state['before'].get(full), now, then))
     if state['fixes'] >= MAX_FAILED_FIXES and not looks and (MODE != 'fixes' or full in [*state['code'], *state['held']]):
         raise Refusal(think_again(state))
     state['looks'] = sorted({*state['looks'], full} if looks else {*state['looks']} - {full})
@@ -765,7 +782,7 @@ def before_shell(state, command, cwd):
     if cause:
         refuse_same_cause(state, *cause)
         return
-    if GUARD_FILE.search(command) and CHANGES_FILES.search(command):
+    if GUARD_FILE.search(command) and CHANGES_FILES.search(NO_FILE.sub(' ', LOOK_UP.sub(' ', command))):
         raise Refusal('The guards are not part of this bug. Next step: go on with the bug in the project itself.')
     if state['last'] == 'hung' and 'go test' in command and not re.search(r'-timeout|\btimeout\b', command):
         limited = re.sub(r'\bgo test\b', f'go test -timeout {TIME_LIMIT}', command)

@@ -207,6 +207,27 @@ CASES = [
     ('comparison in awk over code - should allow', [*PROVEN, shell("awk 'NR>5' a.go")], None),
     ('test output into a log - should allow', [*PROVEN, shell('go test ./... > /tmp/t.log 2>&1')], None),
     ('removing the guard - should refuse', [SKILL, shell('rm ~/.agents/hooks/bug-fix-guard.py')], 'not part of this bug'),
+    ('looking up a pattern with errors shown - should pass', [SKILL, shell('~/.local/share/gg-stack/current/go/scripts/find-pattern.sh --search "429" 2>&1 | head -50')], None),
+    ('reading a pattern with errors hidden - should pass', [SKILL, shell('cat ~/.local/share/gg-stack/current/go/scripts/find-pattern.sh 2>/dev/null; ls ~/.local/share/gg-stack/current/go/scripts &> /dev/null')], None),
+    ('looking up a pattern by words that look like a command - should pass',
+     [SKILL, shell('~/.local/share/gg-stack/current/go/scripts/find-pattern.sh --search "rm fails, queue > limit" >& /dev/null')], None),
+    ('a command behind a look-up - should refuse', [SKILL, shell('~/.local/share/gg-stack/current/go/scripts/find-pattern.sh --search "429"; rm -r ~/.local/share/gg-stack/current/go/scripts')], 'not part of this bug'),
+    ('a command on the line after a look-up - should refuse',
+     [SKILL, shell('~/.local/share/gg-stack/current/go/scripts/find-pattern.sh --search "429"\nrm -r ~/.agents/hooks')], 'not part of this bug'),
+    ('a command behind an escaped quote in a look-up - should refuse',
+     [SKILL, shell(r'~/.local/share/gg-stack/current/go/scripts/find-pattern.sh "a\" "; rm -r ~/.agents/hooks; echo ""')], 'not part of this bug'),
+    ('overwriting a file named by a number and a dash - should refuse',
+     [SKILL, shell('cd ~/.agents/hooks && echo x >&1-x')], 'not part of this bug'),
+    ('a command inside the words of a look-up - should refuse',
+     [SKILL, shell('~/.local/share/gg-stack/current/go/scripts/find-pattern.sh --search "$(rm -r ~/.local/share/gg-stack/current/go/scripts)"')], 'not part of this bug'),
+    ('overwriting the guard through a joined redirect - should refuse',
+     [SKILL, shell('echo x >&~/.agents/hooks/bug-fix-guard.py')], 'not part of this bug'),
+    ('overwriting a file whose name starts with a number - should refuse',
+     [SKILL, shell('cd ~/.agents/hooks && echo x >&1x.py')], 'not part of this bug'),
+    ('overwriting a pattern with errors hidden - should refuse',
+     [SKILL, shell('echo x > ~/.local/share/gg-stack/current/go/scripts/find-pattern.sh 2>/dev/null')], 'not part of this bug'),
+    ('emptying the guard from its own folder - should refuse',
+     [SKILL, shell('cd ~/.agents/hooks 2>&1 && > bug-fix-guard.py')], 'not part of this bug'),
     ('editing the guard - should refuse',
      [SKILL, pre('Edit', file_path='/h/.agents/hooks/bug-fix-guard.py')], 'not part of this bug'),
     ('end after a passing run - should allow', [*PROVEN, FIXED, ran(PASS), stop()], None),
@@ -663,6 +684,8 @@ BUG = asked('Fix the crash in Add.')
 TRY = [edited('a.go'), red()]
 STUCK = [BUG, WROTE_TEST, red(), *TRY, *TRY]
 PY = [BUG, PY_TEST]
+ENDS = '\nfunc Sign(n int) int {\n\tswitch {\n\tcase n < 0:\n\t\treturn -1\n\tdefault:\n\t\treturn 1\n\t}\n}\n'
+HALF = '\nfunc Half(n int) int {\n\tif n < 0 {\n\t\tn = -n\n\t}\n\tn = n / 2\n\treturn n\n}\n\nfunc Abs(n int) int {\n\tif n < 0 {\n\t\treturn -n\n\t}\n\treturn n\n}\n'
 CAUSED = 'python3 /x/bug-fix-guard.py --ruled-out "Add adds" --cause "the input is cut, see the print"'
 
 
@@ -941,6 +964,7 @@ def main():
     ]
     lines = 'package a\n\nfunc Add(a, b int) int {\n\treturn a - b\n}\n'
     tried = [*began, ('a.go', lines.replace('-', '*')), ran(FAIL), ('a.go', lines.replace('-', '/')), ran(FAIL)]
+    ended = [(t[0], t[1] + HALF + ENDS) if isinstance(t, tuple) and t[0] == 'a.go' else t for t in tried]
     prints = lines.replace('\treturn', '\tfmt.Println(a, b)\n\treturn').replace('a\n', 'a\n\nimport "fmt"\n', 1)
     turned = 'package a\n\n}\n\treturn a / b\nfunc Add(a, b int) int {\n'
     slow += [
@@ -978,6 +1002,21 @@ def main():
         ('file made by a person after a refused write - should stay', made_by_a_person, None),
         ('one failed fix, undone, test run again - should not count', undone_by_hand, None),
         ('second fix undone before the run - should not count', undone_before_the_run, None),
+        ('stopped, a print at the end with the return Go asks for - should allow',
+         partial(module, {'a.go': lines + HALF + ENDS}, *ended, change(ENDS, ENDS[:-2] + '\tprintln(n)\n\treturn 0\n}\n')), None),
+        ('stopped, a return at the end without a print - should refuse',
+         partial(module, {'a.go': lines + HALF + ENDS}, *ended, change(ENDS, ENDS[:-2] + '\treturn 0\n}\n')), 'in a row'),
+        ('stopped, a print and a return in the middle - should refuse',
+         partial(module, {'a.go': lines + HALF + ENDS}, *ended, change('\tswitch', '\tprintln(n)\n\treturn 0\n\tswitch')), 'in a row'),
+        ('stopped, a print and a return above other code - should refuse',
+         partial(module, {'a.go': lines + HALF + ENDS}, *ended, change('\tn = n / 2', '\tprintln(n)\n\treturn 0\n\tn = n / 2')), 'in a row'),
+        ('stopped, a print above the return that was there - should allow',
+         partial(module, {'a.go': lines + HALF + ENDS}, *ended, change('\t\treturn -n\n\t}\n', '\t\treturn -n\n\t}\n\tprintln(n)\n')), None),
+        ('stopped, a print and another last return - should refuse',
+         partial(module, {'a.go': lines + HALF + ENDS}, *ended,
+                 change('\t\treturn -n\n\t}\n\treturn n\n', '\t\treturn -n\n\t}\n\tprintln(n)\n\treturn 0\n')), 'in a row'),
+        ('stopped, another value returned below a print - should refuse',
+         partial(module, {'a.go': lines}, *tried, change('\treturn a / b\n}', '\tprintln(a)\n\treturn 0\n}')), 'in a row'),
         ('stopped, file with Windows line ends - should refuse a fix and allow a print', windows_lines, None),
         ('another package passes - should stay stopped',
          partial(other_package_passes, 'go test ./other', 'ok  \texample.com/x/other\t0.1s\n'), 'in a row'),
