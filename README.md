@@ -27,9 +27,9 @@ What gg-stack is for, and how far that has been shown. Last updated 2027-01-02.
 |---|---|
 | Agents pick the known solution to a known problem | Only when they are made to look. Given the list of problems, Claude Opus 5.6 named the right pattern in 51 of 54 tries, a 9B model in 1 of 3. Left to itself, Codex looked in 1 of 21 runs |
 | Programs that solve the same problem look alike | Mixed. Three different programs: 3.3 of 5 with gg-stack, 2.0 without. The same task solved three times: 4.0 against 3.3 in one test, 3.7 against 4.0 in another. Claude was the judge, without knowing which was which |
-| Small local models solve more | Not proven. With the patterns 6 of 12, without 3 of 12, which can be chance. The bug-fix skill alone did worse than nothing |
+| Small local models solve more | Not proven. With the patterns 6 of 12, without 3 of 12, which can be chance. The bug-fix skill alone did worse than nothing. With all of `v0.11.1`, 3 of 7 against 4 of 7, in a round where our guard wrongly blocked some look-ups |
 | Strong models are right more often | Not shown. They solve our tasks without it too |
-| "Done" means done | Not proven. None of 9 runs with guards said done while wrong, 3 of 12 without did, but 5 of those 9 ran out of time. The patterns alone made no difference |
+| "Done" means done | Not proven. None of 9 runs with guards said done while wrong, 3 of 12 without did, but 5 of those 9 ran out of time. A 4B model said done on wrong code in 1 of 7 runs with `v0.11.1`, in 3 of 7 without. The patterns alone made no difference |
 | It saves time or money | No. Claude: 54 to 70% more money, and slower. Codex with `v0.11.1`: a third more time and nearly twice the tokens read |
 
 ### Test results
@@ -55,6 +55,20 @@ An agent gets a Go task and is scored with tests it never saw. "Solved" means th
 - **The patterns were hardly tested.** One of the 21 runs with `v0.11.1` looked one up, and none with `v0.3.0`. Codex wrote all its Go code through the shell, and our guard that points to the patterns doesn't recognise a file written that way, so it never spoke. The one run that did look was also the only one of nine, on the hardest task, to be right at once. One run proves nothing, but that is what to test next.
 - **Of the skills, Codex used almost only the one for Go tests.**
 - (e) The copy of gg-stack in these runs leaves out the code the bug was put into, with its page and tests.
+
+**The same release with a small local model.** Goose 1.64 with Dory2.0 4B, the same 7 tasks, at most 40 minutes a run. **One run each so far, of three planned**:
+
+| | Nothing | `v0.11.1` (f) |
+|---|---|---|
+| Solved and said so | 4 of 7 | 3 of 7 |
+| Right code at the end | 4 of 7 | 4 of 7 |
+| Right at once | 3 of 7 | 3 of 7 |
+| Said "done" on wrong code | in 3 of 7 runs, 6 times | in 1 of 7 runs, once |
+| Out of time | 3 of 7 | 4 of 7 |
+
+- (f) **Two faults of ours were in the way.** The prompt told this side to look up our patterns, and our own guard refused 20 commands that only read our files, 13 of them look-ups, because it took `2>&1` or `2>/dev/null` for a change. In two runs the model never got to see a pattern; both ended with right code, one of them out of time. In another run the guard asked for print statements and then refused three of them. Both are mended on a branch, for the next release, and the round has to be done again with it.
+- Fewer wrong "dones" is what the guards are for, but with one run a task it can still be chance. Three of the seven runs with gg-stack never said done at all, against one without, and in the run that did so wrongly our guard had sent it back twice before.
+- Of the two tasks made from our own code, both sides solved one.
 
 **The patterns**, without our skills and guards (Codex also ran our code checker):
 
@@ -85,9 +99,9 @@ An agent gets a Go task and is scored with tests it never saw. "Solved" means th
 
 - **The numbers are small.** One to three runs a task. They show large differences only.
 - **We made gg-stack, and most of the tasks and hidden tests.** Between rounds we looked at what failed and changed gg-stack and the setup, so the 4B tasks weren't new to it. Both sides of that test did worse each round, and we don't know why.
-- **Only the first table measures a release.** The others ran from 23 to 30 December 2026, on versions from before `v0.1.0`.
-- **Hardly tried with a model:** the stop after two failed fixes (`v0.6.0`) was on in the 21 runs with `v0.11.1` but never came in, and it doesn't see changes made through the shell. The three verdicts (`v0.7.0`) were used in one run. On 44 recorded runs the stop would have come in 7 of the 23 that ended wrong, in 1 of the 20 that ended right, and not in the one without a known result.
-- **Not tested on tasks:** a release with Claude Code, Goose or Antigravity (Goose is being tested now), languages other than Go, large projects, and use by other people.
+- **Only the first two tables measure a release.** The others ran from 23 to 30 December 2026, on versions from before `v0.1.0`.
+- **Hardly tried with a model:** the stop after two failed fixes (`v0.6.0`) could not come in with Codex, because it doesn't see changes made through the shell. With the 4B it came in in one of 7 runs, which ended out of time and wrong. The three verdicts (`v0.7.0`) were used in one run. On 44 recorded runs the stop would have come in 7 of the 23 that ended wrong, in 1 of the 20 that ended right, and not in the one without a known result.
+- **Not tested on tasks:** a release with Claude Code or Antigravity, languages other than Go, large projects, and use by other people.
 - **Left out above:** trial runs that only served to set up the tests, and six Codex runs that couldn't start because a file was missing, and one that we stopped and started again.
 - **You can't repeat these tests yet.** The tasks and raw results aren't published.
 
